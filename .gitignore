@@ -29,3 +29,7 @@ vendor/tg-ws-proxy/*
 vendor/panel-config.json
 
 dist-release/
+
+# Updater signing private key (never commit)
+*.key
+.tauri/

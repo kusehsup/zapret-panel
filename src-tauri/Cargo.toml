@@ -1,10 +1,10 @@
 [package]
 name = "zapret-panel"
-version = "0.1.0"
+version = "0.2.0"
 description = "Personal UI panel for Flowseal zapret"
 authors = ["you"]
 license = ""
-repository = ""
+repository = "https://github.com/kusehsup/zapret-panel"
 edition = "2021"
 rust-version = "1.77.2"
 
@@ -25,3 +25,5 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tempfile = "3"
 walkdir = "2"
+tauri-plugin-updater = "2.10.1"
+tauri-plugin-process = "2.3.1"

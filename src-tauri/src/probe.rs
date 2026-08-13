@@ -1,9 +1,11 @@
-use crate::process::{kill_winws, list_strategies, start_strategy, stop_child};
+use crate::process::{
+    kill_winws, list_strategies, reap_child, start_strategy, take_child, winws_running_cached,
+};
 use crate::state::{
     update_config, ProbeProgress, ProbeResult, ProbeStrategyResult, ProbeTargetResult, SharedState,
 };
 use std::sync::atomic::Ordering;
-use std::sync::MutexGuard;
+use std::sync::{mpsc, MutexGuard};
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -17,10 +19,9 @@ fn emit_progress(app: &AppHandle, progress: ProbeProgress) {
     let _ = app.emit("probe-progress", progress);
 }
 
-fn probe_url(url: &str) -> ProbeTargetResult {
-    let name = url.to_string();
+fn probe_url(url: &str, label: &str) -> ProbeTargetResult {
     let client = match reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(4))
         .redirect(reqwest::redirect::Policy::limited(5))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ZapretPanel/0.1")
         .build()
@@ -28,7 +29,7 @@ fn probe_url(url: &str) -> ProbeTargetResult {
         Ok(c) => c,
         Err(e) => {
             return ProbeTargetResult {
-                name,
+                name: label.to_string(),
                 ok: false,
                 detail: e.to_string(),
             }
@@ -40,13 +41,13 @@ fn probe_url(url: &str) -> ProbeTargetResult {
             let status = resp.status();
             let ok = status.is_success() || status.is_redirection() || status.as_u16() == 403;
             ProbeTargetResult {
-                name: url.to_string(),
+                name: label.to_string(),
                 ok,
                 detail: format!("HTTP {}", status.as_u16()),
             }
         }
         Err(e) => ProbeTargetResult {
-            name: url.to_string(),
+            name: label.to_string(),
             ok: false,
             detail: e.to_string(),
         },
@@ -54,21 +55,44 @@ fn probe_url(url: &str) -> ProbeTargetResult {
 }
 
 fn probe_targets() -> Vec<ProbeTargetResult> {
-    TARGETS
-        .iter()
-        .map(|(label, url)| {
-            let mut r = probe_url(url);
-            r.name = (*label).to_string();
-            r
-        })
-        .collect()
+    let (tx, rx) = mpsc::channel();
+    for (label, url) in TARGETS {
+        let tx = tx.clone();
+        let label = (*label).to_string();
+        let url = (*url).to_string();
+        thread::spawn(move || {
+            let _ = tx.send(probe_url(&url, &label));
+        });
+    }
+    drop(tx);
+    let mut out = Vec::with_capacity(TARGETS.len());
+    for _ in 0..TARGETS.len() {
+        if let Ok(r) = rx.recv_timeout(Duration::from_secs(6)) {
+            out.push(r);
+        }
+    }
+    // Stable order: Discord, YouTube
+    out.sort_by(|a, b| {
+        let ia = TARGETS.iter().position(|(n, _)| *n == a.name).unwrap_or(99);
+        let ib = TARGETS.iter().position(|(n, _)| *n == b.name).unwrap_or(99);
+        ia.cmp(&ib)
+    });
+    out
 }
 
-fn cancelled(state: &SharedState) -> bool {
-    state
-        .lock()
-        .map(|g| g.probe_cancel.load(Ordering::SeqCst))
-        .unwrap_or(true)
+fn stop_outside_lock(state: &SharedState) {
+    let old = {
+        let Ok(mut guard) = state.lock() else {
+            kill_winws();
+            return;
+        };
+        take_child(&mut guard.child)
+    };
+    if let Some(c) = old {
+        reap_child(c);
+    }
+    kill_winws();
+    let _ = winws_running_cached();
 }
 
 pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, String> {
@@ -80,8 +104,14 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
         guard.probe_cancel.store(false, Ordering::SeqCst);
         guard.probing = true;
         guard.message = "Идёт автотест стратегий…".into();
-        stop_child(&mut guard.child);
-        guard.probe_cancel.clone()
+        let old = take_child(&mut guard.child);
+        let flag = guard.probe_cancel.clone();
+        drop(guard);
+        if let Some(c) = old {
+            reap_child(c);
+        }
+        kill_winws();
+        flag
     };
 
     let strategies = list_strategies()?;
@@ -115,42 +145,49 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
             },
         );
 
-        {
-            let mut guard = lock(state)?;
-            if cancel_flag.load(Ordering::SeqCst) {
-                aborted = true;
-                break;
+        // Drop any previous child without holding the mutex during taskkill/spawn.
+        stop_outside_lock(state);
+        if cancel_flag.load(Ordering::SeqCst) {
+            aborted = true;
+            break;
+        }
+
+        match start_strategy(strategy, None) {
+            Ok(child) => {
+                let mut guard = lock(state)?;
+                if cancel_flag.load(Ordering::SeqCst) {
+                    drop(guard);
+                    reap_child(child);
+                    kill_winws();
+                    aborted = true;
+                    break;
+                }
+                guard.child = Some(child);
+                guard.strategy = Some(strategy.id.clone());
+                guard.message = format!("Тест: {}", strategy.name);
             }
-            stop_child(&mut guard.child);
-            match start_strategy(strategy, None) {
-                Ok(child) => {
-                    guard.child = Some(child);
-                    guard.strategy = Some(strategy.id.clone());
-                    guard.message = format!("Тест: {}", strategy.name);
-                }
-                Err(e) => {
-                    results.push(ProbeStrategyResult {
-                        id: strategy.id.clone(),
-                        name: strategy.name.clone(),
-                        score: 0,
-                        targets: vec![ProbeTargetResult {
-                            name: "launch".into(),
-                            ok: false,
-                            detail: e,
-                        }],
-                    });
-                    continue;
-                }
+            Err(e) => {
+                results.push(ProbeStrategyResult {
+                    id: strategy.id.clone(),
+                    name: strategy.name.clone(),
+                    score: 0,
+                    targets: vec![ProbeTargetResult {
+                        name: "launch".into(),
+                        ok: false,
+                        detail: e,
+                    }],
+                });
+                continue;
             }
         }
 
-        // Interruptible wait for winws settle.
-        for _ in 0..10 {
+        // Interruptible wait for winws settle (mutex free).
+        for _ in 0..8 {
             if cancel_flag.load(Ordering::SeqCst) {
                 aborted = true;
                 break;
             }
-            thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_millis(400));
         }
         if aborted {
             break;
@@ -181,11 +218,8 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
             best = Some((strategy.id.clone(), strategy.name.clone(), score));
         }
 
-        {
-            let mut guard = lock(state)?;
-            stop_child(&mut guard.child);
-        }
-        thread::sleep(Duration::from_millis(400));
+        stop_outside_lock(state);
+        thread::sleep(Duration::from_millis(200));
 
         if score == TARGETS.len() as u32 {
             break;
@@ -220,12 +254,18 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
     };
 
     {
-        let mut guard = lock(state)?;
-        guard.probing = false;
-        guard.probe_cancel.store(false, Ordering::SeqCst);
-        guard.strategy = best_id.clone();
-        guard.message = message.clone();
-        stop_child(&mut guard.child);
+        let old = {
+            let mut guard = lock(state)?;
+            guard.probing = false;
+            guard.probe_cancel.store(false, Ordering::SeqCst);
+            guard.strategy = best_id.clone();
+            guard.message = message.clone();
+            take_child(&mut guard.child)
+        };
+        if let Some(c) = old {
+            reap_child(c);
+        }
+        kill_winws();
     }
 
     emit_progress(
@@ -240,7 +280,6 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
         },
     );
 
-    let _ = cancelled(state);
     Ok(ProbeResult {
         best_id,
         best_name,

@@ -50,6 +50,17 @@ export type ProbeResult = {
   message: string
 }
 
+export type ProbeDoneEvent = {
+  ok: boolean
+  result: ProbeResult | null
+  error: string | null
+}
+
+export type JobEvent = {
+  kind: string
+  message: string
+}
+
 export type TgStatus = {
   installed: boolean
   running: boolean
@@ -62,12 +73,54 @@ export type TgStatus = {
 
 export type BootstrapResult = {
   elevated: boolean
-  probed: boolean
-  started: boolean
+  has_strategies: boolean
   needs_probe: boolean
+  needs_deps: boolean
   strategy_id: string | null
-  probe: ProbeResult | null
   tg: TgStatus
+  message: string
+}
+
+export type SettingsSnapshot = {
+  auto_probe_on_start: boolean
+  auto_start_best: boolean
+  stop_bypass_on_exit: boolean
+  stop_tg_on_exit: boolean
+  tg_auto_start: boolean
+  tg_host: string
+  tg_port: number
+  tg_secret: string
+  tg_fake_tls_domain: string
+  tg_no_cfproxy: boolean
+  tg_buf_kb: number
+  tg_pool_size: number
+  game_filter: string
+  ipset_filter: string
+  bypass_running: boolean
+  tg_running: boolean
+}
+
+export type PanelSettingsPatch = {
+  auto_probe_on_start?: boolean
+  auto_start_best?: boolean
+  stop_bypass_on_exit?: boolean
+  stop_tg_on_exit?: boolean
+  tg_auto_start?: boolean
+}
+
+export type TgSettingsPatch = {
+  host?: string
+  port?: number
+  secret?: string
+  auto_start?: boolean
+  fake_tls_domain?: string
+  no_cfproxy?: boolean
+  buf_kb?: number
+  pool_size?: number
+}
+
+export type SettingActionResult = {
+  settings: SettingsSnapshot
   message: string
 }
 
@@ -95,12 +148,12 @@ export async function checkUpdates(): Promise<UpdateInfo> {
   return invoke('check_updates')
 }
 
-export async function applyUpdate(): Promise<UpdateInfo> {
+export async function applyUpdate(): Promise<void> {
   return invoke('apply_update')
 }
 
-export async function probeStrategies(): Promise<ProbeResult> {
-  return invoke('probe_strategies')
+export async function startProbe(): Promise<void> {
+  return invoke('start_probe')
 }
 
 export async function isAdmin(): Promise<boolean> {
@@ -123,7 +176,7 @@ export async function tgStop(): Promise<TgStatus> {
   return invoke('tg_stop')
 }
 
-export async function tgEnsure(): Promise<TgStatus> {
+export async function tgEnsure(): Promise<void> {
   return invoke('tg_ensure')
 }
 
@@ -131,8 +184,44 @@ export async function bootstrapOnStart(): Promise<BootstrapResult> {
   return invoke('bootstrap_on_start')
 }
 
+export async function getSettings(): Promise<SettingsSnapshot> {
+  return invoke('get_settings')
+}
+
+export async function setPanelSettings(patch: PanelSettingsPatch): Promise<SettingsSnapshot> {
+  return invoke('set_panel_settings', { patch })
+}
+
+export async function setTgSettings(patch: TgSettingsPatch): Promise<SettingsSnapshot> {
+  return invoke('set_tg_settings', { patch })
+}
+
+export async function setGameFilter(mode: string): Promise<SettingActionResult> {
+  return invoke('set_game_filter', { mode })
+}
+
+export async function setIpsetFilter(mode: string): Promise<SettingActionResult> {
+  return invoke('set_ipset_filter', { mode })
+}
+
+export async function updateIpsetList(): Promise<void> {
+  return invoke('update_ipset_list')
+}
+
 export function onProbeProgress(handler: (p: ProbeProgress) => void): Promise<UnlistenFn> {
   return listen<ProbeProgress>('probe-progress', (event) => handler(event.payload))
+}
+
+export function onProbeDone(handler: (e: ProbeDoneEvent) => void): Promise<UnlistenFn> {
+  return listen<ProbeDoneEvent>('probe-done', (event) => handler(event.payload))
+}
+
+export function onJob(handler: (e: JobEvent) => void): Promise<UnlistenFn> {
+  return listen<JobEvent>('job', (event) => handler(event.payload))
+}
+
+export function onDepsReady(handler: () => void): Promise<UnlistenFn> {
+  return listen('deps-ready', () => handler())
 }
 
 export function onWinwsLog(handler: (line: string) => void): Promise<UnlistenFn> {

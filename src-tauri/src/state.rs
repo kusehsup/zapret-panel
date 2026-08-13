@@ -82,10 +82,46 @@ pub struct PanelConfig {
     pub tg_secret: Option<String>,
     #[serde(default = "default_true")]
     pub tg_auto_start: bool,
+    #[serde(default = "default_true")]
+    pub stop_bypass_on_exit: bool,
+    #[serde(default = "default_false")]
+    pub stop_tg_on_exit: bool,
+    #[serde(default = "default_tg_host")]
+    pub tg_host: String,
+    #[serde(default = "default_tg_port")]
+    pub tg_port: u16,
+    #[serde(default)]
+    pub tg_fake_tls_domain: Option<String>,
+    #[serde(default)]
+    pub tg_no_cfproxy: bool,
+    #[serde(default = "default_tg_buf_kb")]
+    pub tg_buf_kb: u32,
+    #[serde(default = "default_tg_pool_size")]
+    pub tg_pool_size: u32,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_false() -> bool {
+    false
+}
+
+fn default_tg_host() -> String {
+    "127.0.0.1".into()
+}
+
+fn default_tg_port() -> u16 {
+    1443
+}
+
+fn default_tg_buf_kb() -> u32 {
+    256
+}
+
+fn default_tg_pool_size() -> u32 {
+    4
 }
 
 impl Default for PanelConfig {
@@ -96,8 +132,57 @@ impl Default for PanelConfig {
             auto_start_best: true,
             tg_secret: None,
             tg_auto_start: true,
+            stop_bypass_on_exit: true,
+            stop_tg_on_exit: false,
+            tg_host: default_tg_host(),
+            tg_port: default_tg_port(),
+            tg_fake_tls_domain: None,
+            tg_no_cfproxy: false,
+            tg_buf_kb: default_tg_buf_kb(),
+            tg_pool_size: default_tg_pool_size(),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PanelSettingsPatch {
+    pub auto_probe_on_start: Option<bool>,
+    pub auto_start_best: Option<bool>,
+    pub stop_bypass_on_exit: Option<bool>,
+    pub stop_tg_on_exit: Option<bool>,
+    pub tg_auto_start: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TgSettingsPatch {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub secret: Option<String>,
+    pub auto_start: Option<bool>,
+    pub fake_tls_domain: Option<String>,
+    pub no_cfproxy: Option<bool>,
+    pub buf_kb: Option<u32>,
+    pub pool_size: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingsSnapshot {
+    pub auto_probe_on_start: bool,
+    pub auto_start_best: bool,
+    pub stop_bypass_on_exit: bool,
+    pub stop_tg_on_exit: bool,
+    pub tg_auto_start: bool,
+    pub tg_host: String,
+    pub tg_port: u16,
+    pub tg_secret: String,
+    pub tg_fake_tls_domain: String,
+    pub tg_no_cfproxy: bool,
+    pub tg_buf_kb: u32,
+    pub tg_pool_size: u32,
+    pub game_filter: String,
+    pub ipset_filter: String,
+    pub bypass_running: bool,
+    pub tg_running: bool,
 }
 
 pub struct AppState {
@@ -212,8 +297,8 @@ pub fn refresh_local_version(state: &mut AppState) {
 }
 
 pub fn status_from(state: &AppState) -> BypassStatus {
-    let winws = crate::process::winws_running();
-    let running = state.child.is_some() || winws;
+    // Cheap path only — never spawn tasklist here (it freezes UI under load).
+    let running = state.child.is_some() || crate::process::winws_running_cached();
     let message = if state.probing {
         state.message.clone()
     } else if running {

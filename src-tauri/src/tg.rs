@@ -1,8 +1,9 @@
-use crate::state::{ensure_tg_secret, tg_dir, update_config, SharedState, TgStatus};
+use crate::state::{ensure_tg_secret, load_config, tg_dir, update_config, SharedState, TgStatus};
 use serde::Deserialize;
 use std::fs;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -14,9 +15,17 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const RELEASES_URL: &str = "https://api.github.com/repos/Flowseal/tg-ws-proxy/releases/latest";
 const USER_AGENT: &str = "zapret-panel/0.1 (personal)";
-const TG_PORT: u16 = 1443;
-const TG_HOST: &str = "127.0.0.1";
 const EXE_NAME: &str = "TgWsProxy_windows.exe";
+
+static TG_RUNNING_CACHE: AtomicBool = AtomicBool::new(false);
+
+pub fn mark_tg_running(running: bool) {
+    TG_RUNNING_CACHE.store(running, Ordering::SeqCst);
+}
+
+pub fn tg_running_cached() -> bool {
+    TG_RUNNING_CACHE.load(Ordering::SeqCst)
+}
 
 #[derive(Debug, Deserialize)]
 struct GhRelease {
@@ -66,13 +75,15 @@ pub fn tg_process_running() -> bool {
     {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    match cmd.output() {
+    let running = match cmd.output() {
         Ok(out) => {
             let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
             text.contains(&EXE_NAME.to_ascii_lowercase())
         }
         Err(_) => false,
-    }
+    };
+    mark_tg_running(running);
+    running
 }
 
 pub fn kill_tg() {
@@ -86,7 +97,8 @@ pub fn kill_tg() {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let _ = cmd.status();
-    thread::sleep(Duration::from_millis(300));
+    mark_tg_running(false);
+    thread::sleep(Duration::from_millis(150));
 }
 
 pub fn stop_tg_child(child: &mut Option<Child>) {
@@ -154,22 +166,51 @@ pub fn apply_update() -> Result<String, String> {
 pub fn start_tg(child_slot: &mut Option<Child>) -> Result<TgStatus, String> {
     ensure_installed()?;
     stop_tg_child(child_slot);
+    let cfg = load_config();
     let secret = ensure_tg_secret()?;
+    let host = if cfg.tg_host.trim().is_empty() {
+        "127.0.0.1".into()
+    } else {
+        cfg.tg_host.trim().to_string()
+    };
+    let port = if cfg.tg_port == 0 { 1443 } else { cfg.tg_port };
+    let port_s = port.to_string();
+    let buf_kb = cfg.tg_buf_kb.max(4).to_string();
+    let pool_size = cfg.tg_pool_size.to_string();
     let exe = exe_path();
 
+    let mut args: Vec<String> = vec![
+        "--host".into(),
+        host,
+        "--port".into(),
+        port_s,
+        "--secret".into(),
+        secret,
+        "--buf-kb".into(),
+        buf_kb,
+        "--pool-size".into(),
+        pool_size,
+    ];
+
+    if cfg.tg_no_cfproxy {
+        args.push("--no-cfproxy".into());
+    }
+    if let Some(domain) = cfg
+        .tg_fake_tls_domain
+        .as_ref()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        args.push("--fake-tls-domain".into());
+        args.push(domain);
+    }
+
     let mut cmd = Command::new(&exe);
-    cmd.args([
-        "--host",
-        TG_HOST,
-        "--port",
-        &TG_PORT.to_string(),
-        "--secret",
-        &secret,
-    ])
-    .current_dir(tg_dir())
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null());
+    cmd.args(&args)
+        .current_dir(tg_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     {
         cmd.creation_flags(CREATE_NO_WINDOW);
@@ -179,22 +220,31 @@ pub fn start_tg(child_slot: &mut Option<Child>) -> Result<TgStatus, String> {
         .spawn()
         .map_err(|e| format!("Не удалось запустить tg-ws-proxy: {e}"))?;
     *child_slot = Some(child);
+    mark_tg_running(true);
     let _ = update_config(|c| c.tg_auto_start = true);
 
     Ok(status_now(Some("TG WS Proxy запущен")))
 }
 
 pub fn status_now(message: Option<&str>) -> TgStatus {
+    let cfg = load_config();
     let secret = ensure_tg_secret().unwrap_or_default();
+    let host = if cfg.tg_host.trim().is_empty() {
+        "127.0.0.1".into()
+    } else {
+        cfg.tg_host.clone()
+    };
+    let port = if cfg.tg_port == 0 { 1443 } else { cfg.tg_port };
+    let running = tg_running_cached();
     TgStatus {
         installed: is_installed(),
-        running: tg_process_running(),
-        host: TG_HOST.into(),
-        port: TG_PORT,
+        running,
+        host,
+        port,
         secret,
         version: local_version(),
         message: message
-            .unwrap_or(if tg_process_running() {
+            .unwrap_or(if running {
                 "TG WS Proxy активен"
             } else if is_installed() {
                 "TG WS Proxy установлен, не запущен"
@@ -209,9 +259,15 @@ pub fn sync_tg_child(state: &SharedState) {
     if let Ok(mut guard) = state.lock() {
         if let Some(child) = guard.tg_child.as_mut() {
             match child.try_wait() {
-                Ok(Some(_)) => guard.tg_child = None,
-                Ok(None) => {}
-                Err(_) => guard.tg_child = None,
+                Ok(Some(_)) => {
+                    guard.tg_child = None;
+                    mark_tg_running(false);
+                }
+                Ok(None) => mark_tg_running(true),
+                Err(_) => {
+                    guard.tg_child = None;
+                    mark_tg_running(false);
+                }
             }
         }
     }

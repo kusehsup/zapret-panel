@@ -3,6 +3,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -13,6 +14,17 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+static WINWS_RUNNING_CACHE: AtomicBool = AtomicBool::new(false);
+
+pub fn mark_winws_running(running: bool) {
+    WINWS_RUNNING_CACHE.store(running, Ordering::SeqCst);
+}
+
+pub fn winws_running_cached() -> bool {
+    WINWS_RUNNING_CACHE.load(Ordering::SeqCst)
+}
+
+#[allow(dead_code)]
 pub fn winws_running() -> bool {
     let mut cmd = Command::new("tasklist");
     cmd.args(["/FI", "IMAGENAME eq winws.exe", "/NH"]);
@@ -20,16 +32,23 @@ pub fn winws_running() -> bool {
     {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    match cmd.output() {
+    let running = match cmd.output() {
         Ok(out) => {
             let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
             text.contains("winws.exe")
         }
         Err(_) => false,
-    }
+    };
+    mark_winws_running(running);
+    running
 }
 
+/// Kill winws without long settle sleep (safe for probe loops / UI path).
 pub fn kill_winws() {
+    kill_winws_with_settle(false);
+}
+
+pub fn kill_winws_with_settle(settle: bool) {
     let mut cmd = Command::new("taskkill");
     cmd.args(["/IM", "winws.exe", "/F"])
         .stdin(Stdio::null())
@@ -40,13 +59,26 @@ pub fn kill_winws() {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let _ = cmd.status();
-    thread::sleep(Duration::from_millis(400));
+    mark_winws_running(false);
+    if settle {
+        thread::sleep(Duration::from_millis(200));
+    }
 }
 
+pub fn take_child(child: &mut Option<Child>) -> Option<Child> {
+    child.take()
+}
+
+pub fn reap_child(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Stop tracked child + winws. Prefer calling this OUTSIDE the AppState mutex.
+#[allow(dead_code)]
 pub fn stop_child(child: &mut Option<Child>) {
-    if let Some(mut c) = child.take() {
-        let _ = c.kill();
-        let _ = c.wait();
+    if let Some(c) = child.take() {
+        reap_child(c);
     }
     kill_winws();
 }
@@ -56,10 +88,14 @@ pub fn sync_child(child: &mut Option<Child>) {
         match c.try_wait() {
             Ok(Some(_)) => {
                 *child = None;
+                mark_winws_running(false);
             }
-            Ok(None) => {}
+            Ok(None) => {
+                mark_winws_running(true);
+            }
             Err(_) => {
                 *child = None;
+                mark_winws_running(false);
             }
         }
     }
@@ -244,7 +280,7 @@ fn attach_log_reader(app: AppHandle, child: &mut Child) {
 }
 
 pub fn start_strategy(strategy: &StrategyInfo, app: Option<&AppHandle>) -> Result<Child, String> {
-    kill_winws();
+    kill_winws_with_settle(true);
     let root = zapret_dir();
     ensure_user_lists(&root);
 
@@ -272,6 +308,7 @@ pub fn start_strategy(strategy: &StrategyInfo, app: Option<&AppHandle>) -> Resul
             "Не удалось запустить winws.exe скрыто. Запусти панель от администратора: {e}"
         )
     })?;
+    mark_winws_running(true);
 
     if let Some(app) = app {
         let _ = app.emit(
