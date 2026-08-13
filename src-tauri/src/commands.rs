@@ -115,12 +115,14 @@ fn do_start_bypass(
         guard.child = Some(child);
         guard.strategy = Some(strategy.id.clone());
         guard.probing = false;
+        guard.want_bypass = true;
         guard.message = format!("Запущено: {}", strategy.name);
         return Ok(status_from(&guard));
     }
     guard.child = Some(child);
     guard.strategy = Some(strategy.id.clone());
     guard.probing = false;
+    guard.want_bypass = true;
     guard.message = format!("Запущено: {}", strategy.name);
     Ok(status_from(&guard))
 }
@@ -130,6 +132,7 @@ pub fn stop_bypass(state: State<'_, SharedState>) -> Result<BypassStatus, String
     let old = {
         let mut guard = state.lock().map_err(|e| e.to_string())?;
         request_probe_cancel(&mut guard);
+        guard.want_bypass = false;
         take_child(&mut guard.child)
     };
     if let Some(c) = old {
@@ -156,6 +159,8 @@ pub fn apply_update(app: AppHandle, state: State<'_, SharedState>) -> Result<(),
         if guard.probing {
             request_probe_cancel(&mut guard);
         }
+        guard.maintenance = true;
+        guard.want_bypass = false;
         let old = take_child(&mut guard.child);
         guard.message = "Скачиваю Flowseal в фоне…".into();
         drop(guard);
@@ -178,6 +183,7 @@ pub fn apply_update(app: AppHandle, state: State<'_, SharedState>) -> Result<(),
                 if let Some(state) = app2.try_state::<SharedState>() {
                     if let Ok(mut guard) = state.lock() {
                         refresh_local_version(&mut guard);
+                        guard.maintenance = false;
                         guard.message = info
                             .notes
                             .clone()
@@ -191,10 +197,17 @@ pub fn apply_update(app: AppHandle, state: State<'_, SharedState>) -> Result<(),
                         .unwrap_or_else(|| "Flowseal обновлён".into()),
                 }
             }
-            Err(e) => JobEvent {
-                kind: "update-error".into(),
-                message: e,
-            },
+            Err(e) => {
+                if let Some(state) = app2.try_state::<SharedState>() {
+                    if let Ok(mut guard) = state.lock() {
+                        guard.maintenance = false;
+                    }
+                }
+                JobEvent {
+                    kind: "update-error".into(),
+                    message: e,
+                }
+            }
         };
         let _ = app2.emit("job", payload);
     });
@@ -205,10 +218,11 @@ pub fn apply_update(app: AppHandle, state: State<'_, SharedState>) -> Result<(),
 #[tauri::command]
 pub fn start_probe(app: AppHandle, state: State<'_, SharedState>) -> Result<(), String> {
     {
-        let guard = state.lock().map_err(|e| e.to_string())?;
+        let mut guard = state.lock().map_err(|e| e.to_string())?;
         if guard.probing {
             return Err("Автотест уже идёт".into());
         }
+        guard.want_bypass = false;
     }
 
     let app2 = app.clone();
@@ -300,6 +314,7 @@ pub fn tg_start(state: State<'_, SharedState>) -> Result<TgStatus, String> {
     let status = tg::start_tg(&mut slot)?;
     let mut guard = state.lock().map_err(|e| e.to_string())?;
     guard.tg_child = slot;
+    guard.want_tg = true;
     Ok(status)
 }
 
@@ -307,6 +322,7 @@ pub fn tg_start(state: State<'_, SharedState>) -> Result<TgStatus, String> {
 pub fn tg_stop(state: State<'_, SharedState>) -> Result<TgStatus, String> {
     let old = {
         let mut guard = state.lock().map_err(|e| e.to_string())?;
+        guard.want_tg = false;
         guard.tg_child.take()
     };
     if let Some(mut c) = old {
@@ -411,7 +427,10 @@ pub fn bootstrap_on_start(
         thread::spawn(move || {
             if let Some(state) = app2.try_state::<SharedState>() {
                 if let Ok(mut guard) = state.lock() {
-                    let _ = tg::start_tg(&mut guard.tg_child);
+                    match tg::start_tg(&mut guard.tg_child) {
+                        Ok(_) => guard.want_tg = true,
+                        Err(_) => guard.want_tg = false,
+                    }
                 }
             }
             let _ = app2.emit(
@@ -477,6 +496,7 @@ fn maybe_restart_tg(state: &SharedState) -> Result<Option<String>, String> {
     tg::start_tg(&mut slot)?;
     let mut guard = state.lock().map_err(|e| e.to_string())?;
     guard.tg_child = slot;
+    guard.want_tg = true;
     Ok(Some("TG WS Proxy перезапущен".into()))
 }
 
@@ -495,6 +515,9 @@ fn build_settings_snapshot(state: &SharedState) -> Result<SettingsSnapshot, Stri
         stop_tg_on_exit: cfg.stop_tg_on_exit,
         minimize_to_tray: cfg.minimize_to_tray,
         tg_auto_start: cfg.tg_auto_start,
+        windows_autostart: cfg.windows_autostart,
+        watchdog_enabled: cfg.watchdog_enabled,
+        health_check_minutes: cfg.health_check_minutes,
         tg_host: cfg.tg_host,
         tg_port: cfg.tg_port,
         tg_secret: secret,
@@ -519,6 +542,9 @@ pub fn set_panel_settings(
     patch: PanelSettingsPatch,
     state: State<'_, SharedState>,
 ) -> Result<SettingsSnapshot, String> {
+    if let Some(want) = patch.windows_autostart {
+        crate::autostart::set_enabled(want)?;
+    }
     update_config(|cfg| {
         if let Some(v) = patch.auto_probe_on_start {
             cfg.auto_probe_on_start = v;
@@ -537,6 +563,15 @@ pub fn set_panel_settings(
         }
         if let Some(v) = patch.tg_auto_start {
             cfg.tg_auto_start = v;
+        }
+        if let Some(v) = patch.windows_autostart {
+            cfg.windows_autostart = v;
+        }
+        if let Some(v) = patch.watchdog_enabled {
+            cfg.watchdog_enabled = v;
+        }
+        if let Some(v) = patch.health_check_minutes {
+            cfg.health_check_minutes = v;
         }
     })?;
     build_settings_snapshot(&state)

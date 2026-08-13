@@ -4,6 +4,7 @@ import type { UnlistenFn } from '@tauri-apps/api/event'
 import { AdminBar } from './components/AdminBar'
 import { AppUpdateBar, type AppUpdateInfo } from './components/AppUpdateBar'
 import { AppUpdateGate } from './components/AppUpdateGate'
+import { HealthAlertBar } from './components/HealthAlertBar'
 import { LogConsole } from './components/LogConsole'
 import { PowerToggle } from './components/PowerToggle'
 import { ProbeBar } from './components/ProbeBar'
@@ -23,6 +24,7 @@ import {
   isAdmin,
   listStrategies,
   onDepsReady,
+  onHealthAlert,
   onJob,
   onProbeDone,
   onProbeProgress,
@@ -78,6 +80,7 @@ function App() {
   const [error, setError] = useState<string | null>(null)
   const [elevated, setElevated] = useState<boolean | null>(null)
   const [isTauri, setIsTauri] = useState(true)
+  const [healthAlert, setHealthAlert] = useState<string | null>(null)
   const bootstrapped = useRef(false)
   const autoStartAfterProbe = useRef(true)
   const probingRef = useRef(false)
@@ -178,6 +181,13 @@ function App() {
             if (cancelled) return
             setAppUpdate(info)
             if (info.available) setShowAppUpdateGate(true)
+          })
+          .catch(() => undefined)
+
+        void import('@tauri-apps/plugin-notification')
+          .then(async ({ isPermissionGranted, requestPermission }) => {
+            const granted = await isPermissionGranted()
+            if (!granted) await requestPermission()
           })
           .catch(() => undefined)
 
@@ -288,6 +298,12 @@ function App() {
             const next = [...prev, line]
             return next.length > 300 ? next.slice(-300) : next
           })
+        }),
+      )
+      unsubs.push(
+        await onHealthAlert((alert) => {
+          if (!alive || alert.ok) return
+          setHealthAlert(alert.message)
         }),
       )
     })()
@@ -530,6 +546,17 @@ function App() {
         </section>
 
         <section className="space-y-2.5">
+          {healthAlert ? (
+            <HealthAlertBar
+              message={healthAlert}
+              busy={busy || probing}
+              onProbe={() => {
+                setHealthAlert(null)
+                void handleProbe()
+              }}
+              onDismiss={() => setHealthAlert(null)}
+            />
+          ) : null}
           <TelegramBar status={tg} busy={busy} onToggle={() => void handleTgToggle()} />
           <StrategySelect
             strategies={strategies}

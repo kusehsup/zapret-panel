@@ -1,5 +1,7 @@
 mod admin;
+mod autostart;
 mod commands;
+mod monitor;
 mod probe;
 mod process;
 mod state;
@@ -18,6 +20,8 @@ fn cleanup_children(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<SharedState>() {
         if let Ok(mut guard) = state.lock() {
             request_probe_cancel(&mut guard);
+            guard.want_bypass = false;
+            guard.want_tg = false;
             let bypass_child = if cfg.stop_bypass_on_exit {
                 process::take_child(&mut guard.child)
             } else {
@@ -66,6 +70,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(Mutex::new(state::AppState::default()) as SharedState)
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
@@ -129,6 +134,12 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+
+            let cfg = load_config();
+            if let Err(e) = autostart::sync_from_config(cfg.windows_autostart) {
+                log::warn!("autostart sync: {e}");
+            }
+            monitor::start(app.handle().clone());
 
             Ok(())
         })

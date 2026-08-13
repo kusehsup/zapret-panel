@@ -14,6 +14,9 @@ type Props = {
     stop_tg_on_exit?: boolean
     minimize_to_tray?: boolean
     tg_auto_start?: boolean
+    windows_autostart?: boolean
+    watchdog_enabled?: boolean
+    health_check_minutes?: number
   }) => void
   onTgSave: (patch: TgSettingsPatch) => void
   onGameFilter: (mode: string) => void
@@ -123,6 +126,42 @@ export function SettingsPanel({
           <p className="text-sm text-mist">Загрузка…</p>
         ) : (
           <div className="space-y-6 pb-6">
+            <section>
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-mist">
+                Автозапуск и надзор
+              </div>
+              <ToggleRow
+                label="Запускать с Windows"
+                hint="Через Планировщик задач, сразу с правами админа"
+                checked={settings.windows_autostart}
+                disabled={busy}
+                onChange={(v) => onPanelChange({ windows_autostart: v })}
+              />
+              <ToggleRow
+                label="Следить за процессами"
+                hint="Если zapret или TG упали — тихо поднять снова"
+                checked={settings.watchdog_enabled}
+                disabled={busy}
+                onChange={(v) => onPanelChange({ watchdog_enabled: v })}
+              />
+              <Field label="Проверка Discord / YouTube">
+                <select
+                  className={inputClass}
+                  value={settings.health_check_minutes}
+                  disabled={busy}
+                  onChange={(e) =>
+                    onPanelChange({ health_check_minutes: Number(e.target.value) || 0 })
+                  }
+                >
+                  <option value={0}>Выкл</option>
+                  <option value={10}>Каждые 10 мин</option>
+                  <option value={15}>Каждые 15 мин</option>
+                  <option value={30}>Каждые 30 мин</option>
+                  <option value={60}>Каждый час</option>
+                </select>
+              </Field>
+            </section>
+
             <section>
               <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-mist">
                 Окно

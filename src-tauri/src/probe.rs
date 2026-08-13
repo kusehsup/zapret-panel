@@ -54,6 +54,10 @@ fn probe_url(url: &str, label: &str) -> ProbeTargetResult {
     }
 }
 
+pub fn check_targets() -> Vec<ProbeTargetResult> {
+    probe_targets()
+}
+
 fn probe_targets() -> Vec<ProbeTargetResult> {
     let (tx, rx) = mpsc::channel();
     for (label, url) in TARGETS {

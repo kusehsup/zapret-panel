@@ -89,6 +89,9 @@ export type SettingsSnapshot = {
   stop_tg_on_exit: boolean
   minimize_to_tray: boolean
   tg_auto_start: boolean
+  windows_autostart: boolean
+  watchdog_enabled: boolean
+  health_check_minutes: number
   tg_host: string
   tg_port: number
   tg_secret: string
@@ -109,6 +112,9 @@ export type PanelSettingsPatch = {
   stop_tg_on_exit?: boolean
   minimize_to_tray?: boolean
   tg_auto_start?: boolean
+  windows_autostart?: boolean
+  watchdog_enabled?: boolean
+  health_check_minutes?: number
 }
 
 export type TgSettingsPatch = {
@@ -233,4 +239,14 @@ export function onDepsReady(handler: () => void): Promise<UnlistenFn> {
 
 export function onWinwsLog(handler: (line: string) => void): Promise<UnlistenFn> {
   return listen<string>('winws-log', (event) => handler(event.payload))
+}
+
+export type HealthAlert = {
+  ok: boolean
+  message: string
+  targets: ProbeTargetResult[]
+}
+
+export function onHealthAlert(handler: (a: HealthAlert) => void): Promise<UnlistenFn> {
+  return listen<HealthAlert>('health-alert', (event) => handler(event.payload))
 }

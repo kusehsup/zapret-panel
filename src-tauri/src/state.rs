@@ -104,6 +104,13 @@ pub struct PanelConfig {
     pub tg_pool_size: u32,
     #[serde(default)]
     pub last_probe: Option<ProbeResult>,
+    #[serde(default = "default_false")]
+    pub windows_autostart: bool,
+    #[serde(default = "default_true")]
+    pub watchdog_enabled: bool,
+    /// 0 = выкл. Иначе интервал в минутах.
+    #[serde(default = "default_health_minutes")]
+    pub health_check_minutes: u32,
 }
 
 fn default_true() -> bool {
@@ -130,6 +137,10 @@ fn default_tg_pool_size() -> u32 {
     4
 }
 
+fn default_health_minutes() -> u32 {
+    15
+}
+
 impl Default for PanelConfig {
     fn default() -> Self {
         Self {
@@ -148,6 +159,9 @@ impl Default for PanelConfig {
             tg_buf_kb: default_tg_buf_kb(),
             tg_pool_size: default_tg_pool_size(),
             last_probe: None,
+            windows_autostart: false,
+            watchdog_enabled: true,
+            health_check_minutes: default_health_minutes(),
         }
     }
 }
@@ -160,6 +174,9 @@ pub struct PanelSettingsPatch {
     pub stop_tg_on_exit: Option<bool>,
     pub minimize_to_tray: Option<bool>,
     pub tg_auto_start: Option<bool>,
+    pub windows_autostart: Option<bool>,
+    pub watchdog_enabled: Option<bool>,
+    pub health_check_minutes: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -182,6 +199,9 @@ pub struct SettingsSnapshot {
     pub stop_tg_on_exit: bool,
     pub minimize_to_tray: bool,
     pub tg_auto_start: bool,
+    pub windows_autostart: bool,
+    pub watchdog_enabled: bool,
+    pub health_check_minutes: u32,
     pub tg_host: String,
     pub tg_port: u16,
     pub tg_secret: String,
@@ -204,6 +224,12 @@ pub struct AppState {
     pub probing: bool,
     pub bootstrapped: bool,
     pub probe_cancel: Arc<AtomicBool>,
+    /// User wants bypass running (watchdog).
+    pub want_bypass: bool,
+    /// User wants TG running (watchdog).
+    pub want_tg: bool,
+    /// Pause watchdog during updates / heavy jobs.
+    pub maintenance: bool,
 }
 
 impl Default for AppState {
@@ -217,6 +243,9 @@ impl Default for AppState {
             probing: false,
             bootstrapped: false,
             probe_cancel: Arc::new(AtomicBool::new(false)),
+            want_bypass: false,
+            want_tg: false,
+            maintenance: false,
         }
     }
 }

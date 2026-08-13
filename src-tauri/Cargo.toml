@@ -1,6 +1,6 @@
 [package]
 name = "zapret-panel"
-version = "0.3.0"
+version = "0.4.0"
 description = "Personal UI panel for Flowseal zapret"
 authors = ["you"]
 license = ""
@@ -27,3 +27,4 @@ tempfile = "3"
 walkdir = "2"
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"
+tauri-plugin-notification = "2"
