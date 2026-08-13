@@ -58,6 +58,8 @@ pub struct ProbeResult {
     pub best_name: Option<String>,
     pub results: Vec<ProbeStrategyResult>,
     pub message: String,
+    #[serde(default)]
+    pub tested_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,6 +88,8 @@ pub struct PanelConfig {
     pub stop_bypass_on_exit: bool,
     #[serde(default = "default_false")]
     pub stop_tg_on_exit: bool,
+    #[serde(default = "default_true")]
+    pub minimize_to_tray: bool,
     #[serde(default = "default_tg_host")]
     pub tg_host: String,
     #[serde(default = "default_tg_port")]
@@ -98,6 +102,8 @@ pub struct PanelConfig {
     pub tg_buf_kb: u32,
     #[serde(default = "default_tg_pool_size")]
     pub tg_pool_size: u32,
+    #[serde(default)]
+    pub last_probe: Option<ProbeResult>,
 }
 
 fn default_true() -> bool {
@@ -134,12 +140,14 @@ impl Default for PanelConfig {
             tg_auto_start: true,
             stop_bypass_on_exit: true,
             stop_tg_on_exit: false,
+            minimize_to_tray: true,
             tg_host: default_tg_host(),
             tg_port: default_tg_port(),
             tg_fake_tls_domain: None,
             tg_no_cfproxy: false,
             tg_buf_kb: default_tg_buf_kb(),
             tg_pool_size: default_tg_pool_size(),
+            last_probe: None,
         }
     }
 }
@@ -150,6 +158,7 @@ pub struct PanelSettingsPatch {
     pub auto_start_best: Option<bool>,
     pub stop_bypass_on_exit: Option<bool>,
     pub stop_tg_on_exit: Option<bool>,
+    pub minimize_to_tray: Option<bool>,
     pub tg_auto_start: Option<bool>,
 }
 
@@ -171,6 +180,7 @@ pub struct SettingsSnapshot {
     pub auto_start_best: bool,
     pub stop_bypass_on_exit: bool,
     pub stop_tg_on_exit: bool,
+    pub minimize_to_tray: bool,
     pub tg_auto_start: bool,
     pub tg_host: String,
     pub tg_port: u16,

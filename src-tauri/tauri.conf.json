@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Zapret Panel",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.vladislav.zapret-panel",
   "build": {
     "frontendDist": "../dist",
@@ -13,10 +13,10 @@
     "windows": [
       {
         "title": "Zapret Panel",
-        "width": 480,
-        "height": 980,
-        "minWidth": 420,
-        "minHeight": 820,
+        "width": 440,
+        "height": 780,
+        "minWidth": 400,
+        "minHeight": 680,
         "resizable": true,
         "fullscreen": false,
         "center": true

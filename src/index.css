@@ -1,20 +1,20 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Outfit', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
-  --color-ink: #0b1210;
-  --color-ink-2: #121c18;
-  --color-ink-3: #1a2822;
-  --color-mist: #9db5ab;
-  --color-foam: #e7f3ec;
-  --color-signal: #3dffa8;
-  --color-signal-dim: #1f8f5f;
-  --color-warn: #ffb454;
-  --color-danger: #ff6b6b;
-  --color-line: rgba(157, 181, 171, 0.16);
+  --color-ink: #111315;
+  --color-ink-2: #181b1e;
+  --color-ink-3: #22262b;
+  --color-mist: #8b949e;
+  --color-foam: #f0f3f6;
+  --color-signal: #3dd68c;
+  --color-signal-dim: #2a9f68;
+  --color-warn: #e3b341;
+  --color-danger: #f85149;
+  --color-line: rgba(240, 243, 246, 0.08);
 }
 
 @layer base {
@@ -39,31 +39,38 @@
   }
 
   button,
-  select {
+  select,
+  input {
     font: inherit;
   }
 }
 
 @layer utilities {
-  .log-scroll {
+  .panel-scroll {
     scrollbar-width: thin;
-    scrollbar-color: rgba(61, 255, 168, 0.28) transparent;
+    scrollbar-color: rgba(240, 243, 246, 0.16) transparent;
   }
 
-  .log-scroll::-webkit-scrollbar {
-    width: 6px;
+  .panel-scroll::-webkit-scrollbar {
+    width: 5px;
   }
 
-  .log-scroll::-webkit-scrollbar-track {
+  .panel-scroll::-webkit-scrollbar-track {
     background: transparent;
   }
 
-  .log-scroll::-webkit-scrollbar-thumb {
-    background: rgba(61, 255, 168, 0.22);
+  .panel-scroll::-webkit-scrollbar-thumb {
+    background: rgba(240, 243, 246, 0.14);
     border-radius: 999px;
   }
 
-  .log-scroll::-webkit-scrollbar-thumb:hover {
-    background: rgba(61, 255, 168, 0.4);
+  .panel-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(240, 243, 246, 0.28);
+  }
+
+  .surface {
+    background: var(--color-ink-2);
+    border: 1px solid var(--color-line);
+    border-radius: 14px;
   }
 }

@@ -1,7 +1,9 @@
+import { Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { AdminBar } from './components/AdminBar'
 import { AppUpdateBar, type AppUpdateInfo } from './components/AppUpdateBar'
+import { AppUpdateGate } from './components/AppUpdateGate'
 import { LogConsole } from './components/LogConsole'
 import { PowerToggle } from './components/PowerToggle'
 import { ProbeBar } from './components/ProbeBar'
@@ -14,6 +16,7 @@ import {
   applyUpdate,
   bootstrapOnStart,
   checkUpdates,
+  getLastProbe,
   getPreferredStrategy,
   getSettings,
   getStatus,
@@ -62,6 +65,7 @@ function App() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null)
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null)
   const [appUpdateProgress, setAppUpdateProgress] = useState<string | null>(null)
+  const [showAppUpdateGate, setShowAppUpdateGate] = useState(false)
   const [tg, setTg] = useState<TgStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [probing, setProbing] = useState(false)
@@ -69,6 +73,7 @@ function App() {
   const [probeResult, setProbeResult] = useState<ProbeResult | null>(null)
   const [jobHint, setJobHint] = useState<string | null>(null)
   const [settings, setSettings] = useState<SettingsSnapshot | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [logs, setLogs] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [elevated, setElevated] = useState<boolean | null>(null)
@@ -80,19 +85,22 @@ function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [nextStatus, nextStrategies, preferred, nextTg, admin, nextSettings] = await Promise.all([
-        getStatus(),
-        listStrategies(),
-        getPreferredStrategy(),
-        tgGetStatus(),
-        isAdmin(),
-        getSettings(),
-      ])
+      const [nextStatus, nextStrategies, preferred, nextTg, admin, nextSettings, lastProbe] =
+        await Promise.all([
+          getStatus(),
+          listStrategies(),
+          getPreferredStrategy(),
+          tgGetStatus(),
+          isAdmin(),
+          getSettings(),
+          getLastProbe(),
+        ])
       setStatus(nextStatus)
       setStrategies(nextStrategies)
       setTg(nextTg)
       setElevated(admin)
       setSettings(nextSettings)
+      if (lastProbe) setProbeResult(lastProbe)
       autoStartBestRef.current = nextSettings.auto_start_best
       setSelected((prev) => {
         if (prev && nextStrategies.some((s) => s.id === prev)) return prev
@@ -167,12 +175,13 @@ function App() {
           .catch(() => undefined)
         void checkAppUpdate()
           .then((info) => {
-            if (!cancelled) setAppUpdate(info)
+            if (cancelled) return
+            setAppUpdate(info)
+            if (info.available) setShowAppUpdateGate(true)
           })
           .catch(() => undefined)
 
         if (!boot.elevated) {
-          setError(boot.message)
           return
         }
 
@@ -410,18 +419,6 @@ function App() {
     }
   }
 
-  async function handleCheckAppUpdate() {
-    setError(null)
-    setBusy(true)
-    try {
-      setAppUpdate(await checkAppUpdate())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function handleInstallAppUpdate() {
     setError(null)
     setBusy(true)
@@ -431,6 +428,20 @@ function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setAppUpdateProgress(null)
+      setBusy(false)
+    }
+  }
+
+  async function handleCheckAppUpdate() {
+    setError(null)
+    setBusy(true)
+    try {
+      const info = await checkAppUpdate()
+      setAppUpdate(info)
+      if (info.available) setShowAppUpdateGate(true)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
       setBusy(false)
     }
   }
@@ -461,60 +472,69 @@ function App() {
   const needsAdmin = elevated === false
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(61,255,168,0.08),_transparent_45%),radial-gradient(ellipse_at_bottom_right,_rgba(255,180,84,0.06),_transparent_40%),linear-gradient(180deg,#0b1210_0%,#0f1915_100%)]" />
-      <div className="pointer-events-none absolute inset-0 opacity-[0.035] [background-image:linear-gradient(rgba(231,243,236,0.7)_1px,transparent_1px),linear-gradient(90deg,rgba(231,243,236,0.7)_1px,transparent_1px)] [background-size:28px_28px]" />
+    <div className="relative flex h-full flex-col overflow-hidden bg-ink">
+      <AdminBar elevated={elevated} onRelaunch={() => void handleRelaunchAdmin()} />
+      <AppUpdateGate
+        open={showAppUpdateGate && elevated !== false}
+        current={appUpdate?.current ?? ''}
+        latest={appUpdate?.latest ?? null}
+        notes={appUpdate?.notes}
+        busy={busy}
+        progress={appUpdateProgress}
+        onUpdate={() => void handleInstallAppUpdate()}
+        onLater={() => setShowAppUpdateGate(false)}
+      />
 
-      <main className="relative z-10 flex h-full flex-col overflow-y-auto px-6 py-5">
-        <header className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <div className="text-[11px] font-medium uppercase tracking-[0.28em] text-signal-dim">
-              Personal control
-            </div>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foam">Zapret Panel</h1>
-          </div>
+      <header className="flex shrink-0 items-center justify-between gap-3 px-4 pt-4 pb-2">
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-foam">Zapret Panel</h1>
+          <p className="text-[11px] text-mist">
+            {probing ? 'Идёт автотест…' : status.message}
+            {status.pid ? ` · pid ${status.pid}` : ''}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
           <div
             className={cn(
-              'rounded-full border px-3 py-1 font-mono text-[11px] tracking-wide',
+              'rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide',
               probing
-                ? 'border-warn/40 bg-warn/10 text-warn'
+                ? 'bg-warn/15 text-warn'
                 : status.running
-                  ? 'border-signal/30 bg-signal/10 text-signal'
-                  : 'border-line bg-ink-2/70 text-mist',
+                  ? 'bg-signal/15 text-signal'
+                  : 'bg-ink-3 text-mist',
             )}
           >
-            {probing ? 'TESTING' : status.running ? 'RUNNING' : 'STOPPED'}
+            {probing ? 'TEST' : status.running ? 'ON' : 'OFF'}
           </div>
-        </header>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="rounded-lg p-2 text-mist transition hover:bg-ink-3 hover:text-foam"
+            aria-label="Настройки"
+          >
+            <Settings2 size={18} />
+          </button>
+        </div>
+      </header>
 
-        <section className="mb-6">
+      <div className="panel-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+        <section className="py-3">
           <PowerToggle
             active={status.running || probing}
             busy={busy && !status.running && !probing}
             onToggle={() => void handleToggle()}
           />
-          <p className="mt-5 text-center text-sm text-mist">{status.message}</p>
-          {status.pid ? (
-            <p className="mt-1 text-center font-mono text-[11px] text-mist/60">pid {status.pid}</p>
-          ) : null}
           {jobHint ? (
-            <p className="mt-2 text-center font-mono text-[11px] text-signal/80">{jobHint}</p>
+            <p className="mt-3 text-center font-mono text-[11px] text-signal/80">{jobHint}</p>
           ) : null}
         </section>
 
-        <LogConsole lines={logs} className="mb-4" />
-
-        <section className="mt-auto space-y-3 pb-1">
-          <AdminBar
-            elevated={elevated}
-            highlight={needsAdmin}
-            onRelaunch={() => void handleRelaunchAdmin()}
-          />
+        <section className="space-y-2.5">
           <TelegramBar status={tg} busy={busy} onToggle={() => void handleTgToggle()} />
           <StrategySelect
             strategies={strategies}
             value={selected}
-            disabled={busy || status.running}
+            disabled={busy || status.running || needsAdmin}
             onChange={setSelected}
           />
           <ProbeBar
@@ -523,35 +543,45 @@ function App() {
             result={probeResult}
             onProbe={() => void handleProbe()}
           />
-          <AppUpdateBar
-            info={appUpdate}
-            busy={busy || probing}
-            progress={appUpdateProgress}
-            onCheck={() => void handleCheckAppUpdate()}
-            onApply={() => void handleInstallAppUpdate()}
-          />
-          <UpdateBar
-            info={update}
-            busy={busy || probing}
-            onCheck={() => void handleCheckUpdates()}
-            onApply={() => void handleApplyUpdate()}
-          />
-          <SettingsPanel
-            settings={settings}
-            busy={busy || probing}
-            onPanelChange={(patch) => void handlePanelSettings(patch)}
-            onTgSave={(patch) => void handleTgSettings(patch)}
-            onGameFilter={(mode) => void handleGameFilter(mode)}
-            onIpsetFilter={(mode) => void handleIpsetFilter(mode)}
-            onUpdateIpset={() => void handleUpdateIpset()}
-          />
-          {error ? (
-            <p className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+          <div className="surface space-y-1 px-3 py-2">
+            <AppUpdateBar
+              info={appUpdate}
+              busy={busy || probing}
+              progress={appUpdateProgress}
+              onCheck={() => void handleCheckAppUpdate()}
+              onApply={() => void handleInstallAppUpdate()}
+            />
+            <div className="border-t border-line" />
+            <UpdateBar
+              info={update}
+              busy={busy || probing}
+              onCheck={() => void handleCheckUpdates()}
+              onApply={() => void handleApplyUpdate()}
+            />
+          </div>
+          {error && !needsAdmin ? (
+            <p className="rounded-xl border border-danger/25 bg-danger/10 px-3 py-2 text-xs text-danger">
               {error}
             </p>
           ) : null}
         </section>
-      </main>
+      </div>
+
+      <div className="shrink-0 px-4 pb-4 pt-1">
+        <LogConsole lines={logs} className="h-36" />
+      </div>
+
+      <SettingsPanel
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        settings={settings}
+        busy={busy || probing}
+        onPanelChange={(patch) => void handlePanelSettings(patch)}
+        onTgSave={(patch) => void handleTgSettings(patch)}
+        onGameFilter={(mode) => void handleGameFilter(mode)}
+        onIpsetFilter={(mode) => void handleIpsetFilter(mode)}
+        onUpdateIpset={() => void handleUpdateIpset()}
+      />
     </div>
   )
 }

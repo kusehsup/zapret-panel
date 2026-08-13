@@ -46,6 +46,11 @@ pub fn get_app_version() -> String {
 }
 
 #[tauri::command]
+pub fn get_last_probe() -> Result<Option<ProbeResult>, String> {
+    Ok(load_config().last_probe)
+}
+
+#[tauri::command]
 pub fn get_status(state: State<'_, SharedState>) -> Result<BypassStatus, String> {
     let mut guard = state.lock().map_err(|e| e.to_string())?;
     sync_child(&mut guard.child);
@@ -488,6 +493,7 @@ fn build_settings_snapshot(state: &SharedState) -> Result<SettingsSnapshot, Stri
         auto_start_best: cfg.auto_start_best,
         stop_bypass_on_exit: cfg.stop_bypass_on_exit,
         stop_tg_on_exit: cfg.stop_tg_on_exit,
+        minimize_to_tray: cfg.minimize_to_tray,
         tg_auto_start: cfg.tg_auto_start,
         tg_host: cfg.tg_host,
         tg_port: cfg.tg_port,
@@ -525,6 +531,9 @@ pub fn set_panel_settings(
         }
         if let Some(v) = patch.stop_tg_on_exit {
             cfg.stop_tg_on_exit = v;
+        }
+        if let Some(v) = patch.minimize_to_tray {
+            cfg.minimize_to_tray = v;
         }
         if let Some(v) = patch.tg_auto_start {
             cfg.tg_auto_start = v;

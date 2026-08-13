@@ -228,11 +228,21 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
 
     kill_winws();
 
+    let tested_at = {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // Simple ISO-ish UTC stamp without chrono crate.
+        Some(format!("{secs}"))
+    };
+
     let (best_id, best_name, message) = if aborted {
         (
             best.as_ref().map(|(id, _, _)| id.clone()),
             best.as_ref().map(|(_, name, _)| name.clone()),
-            "Автотест остановлен".into(),
+            "Проверка остановлена".into(),
         )
     } else {
         match best {
@@ -241,17 +251,32 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
                 (
                     Some(id.clone()),
                     Some(name.clone()),
-                    format!("Лучшая стратегия: {name} (score {score}/{})", TARGETS.len()),
+                    if score == TARGETS.len() as u32 {
+                        format!("Лучший вариант: {name}")
+                    } else {
+                        format!("Лучший вариант: {name} (Discord/YouTube: {score}/{})", TARGETS.len())
+                    },
                 )
             }
             _ => (
                 None,
                 None,
-                "Ни одна стратегия не прошла Discord/YouTube. Нужен admin или другая сеть."
-                    .into(),
+                "Ни один вариант сейчас не открыл Discord и YouTube.".into(),
             ),
         }
     };
+
+    let result = ProbeResult {
+        best_id: best_id.clone(),
+        best_name: best_name.clone(),
+        results: results.clone(),
+        message: message.clone(),
+        tested_at: tested_at.clone(),
+    };
+    // Persist even partial runs so the UI can show history.
+    if !results.is_empty() {
+        let _ = update_config(|c| c.last_probe = Some(result.clone()));
+    }
 
     {
         let old = {
@@ -280,12 +305,7 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
         },
     );
 
-    Ok(ProbeResult {
-        best_id,
-        best_name,
-        results,
-        message,
-    })
+    Ok(result)
 }
 
 fn lock(state: &SharedState) -> Result<MutexGuard<'_, crate::state::AppState>, String> {

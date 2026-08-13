@@ -1,9 +1,10 @@
-import { ChevronDown, Settings2 } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { SettingsSnapshot, TgSettingsPatch } from '../lib/api'
-import { cn } from '../lib/cn'
 
 type Props = {
+  open: boolean
+  onClose: () => void
   settings: SettingsSnapshot | null
   busy?: boolean
   onPanelChange: (patch: {
@@ -11,6 +12,7 @@ type Props = {
     auto_start_best?: boolean
     stop_bypass_on_exit?: boolean
     stop_tg_on_exit?: boolean
+    minimize_to_tray?: boolean
     tg_auto_start?: boolean
   }) => void
   onTgSave: (patch: TgSettingsPatch) => void
@@ -33,41 +35,46 @@ function ToggleRow({
   onChange: (v: boolean) => void
 }) {
   return (
-    <label className="flex cursor-pointer items-start justify-between gap-3 py-1.5">
+    <label className="flex cursor-pointer items-start justify-between gap-3 py-2">
       <div className="min-w-0">
-        <div className="text-xs text-foam">{label}</div>
-        {hint ? <div className="mt-0.5 text-[11px] text-mist/60">{hint}</div> : null}
+        <div className="text-sm text-foam">{label}</div>
+        {hint ? <div className="mt-0.5 text-[11px] text-mist">{hint}</div> : null}
       </div>
-      <input
-        type="checkbox"
-        className="mt-0.5 h-4 w-4 accent-[var(--signal)]"
-        checked={checked}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
         disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-      />
+        onClick={() => onChange(!checked)}
+        className={`relative h-6 w-10 shrink-0 rounded-full transition ${
+          checked ? 'bg-signal' : 'bg-ink-3'
+        } disabled:opacity-50`}
+      >
+        <span
+          className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-foam transition ${
+            checked ? 'translate-x-4' : ''
+          }`}
+        />
+      </button>
     </label>
   )
 }
 
-function Field({
-  label,
-  children,
-}: {
-  label: string
-  children: ReactNode
-}) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block space-y-1">
-      <div className="text-[11px] uppercase tracking-[0.18em] text-mist/55">{label}</div>
+      <div className="text-[11px] text-mist">{label}</div>
       {children}
     </label>
   )
 }
 
 const inputClass =
-  'w-full rounded-xl border border-line bg-ink/50 px-3 py-2 font-mono text-xs text-foam outline-none focus:border-signal/40'
+  'w-full rounded-xl border border-line bg-ink px-3 py-2 font-mono text-xs text-foam outline-none focus:border-signal/35'
 
 export function SettingsPanel({
+  open,
+  onClose,
   settings,
   busy,
   onPanelChange,
@@ -76,7 +83,6 @@ export function SettingsPanel({
   onIpsetFilter,
   onUpdateIpset,
 }: Props) {
-  const [open, setOpen] = useState(false)
   const [host, setHost] = useState('127.0.0.1')
   const [port, setPort] = useState('1443')
   const [secret, setSecret] = useState('')
@@ -96,165 +102,146 @@ export function SettingsPanel({
     setNoCfproxy(settings.tg_no_cfproxy)
   }, [settings])
 
-  if (!settings) {
-    return (
-      <div className="rounded-2xl border border-line bg-ink-2/50 px-4 py-3 text-xs text-mist">
-        Настройки загружаются…
-      </div>
-    )
-  }
+  if (!open) return null
 
   return (
-    <div className="rounded-2xl border border-line bg-ink-2/50">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-      >
-        <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.22em] text-mist/70">
-          <Settings2 size={14} />
-          Настройки
-        </div>
-        <ChevronDown
-          size={16}
-          className={cn('text-mist transition', open && 'rotate-180')}
-        />
-      </button>
+    <div className="absolute inset-0 z-40 flex flex-col bg-ink/95 backdrop-blur-sm">
+      <div className="flex items-center justify-between border-b border-line px-4 py-3">
+        <div className="text-base font-semibold text-foam">Настройки</div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg p-1.5 text-mist transition hover:bg-ink-3 hover:text-foam"
+          aria-label="Закрыть"
+        >
+          <X size={18} />
+        </button>
+      </div>
 
-      {open ? (
-        <div className="space-y-5 border-t border-line px-4 pb-4 pt-3">
-          <section>
-            <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-signal-dim">
-              При закрытии
-            </div>
-            <ToggleRow
-              label="Гасить zapret (winws)"
-              hint="По умолчанию включено"
-              checked={settings.stop_bypass_on_exit}
-              disabled={busy}
-              onChange={(v) => onPanelChange({ stop_bypass_on_exit: v })}
-            />
-            <ToggleRow
-              label="Гасить TG WS Proxy"
-              hint="По умолчанию выключено — proxy остаётся в трее"
-              checked={settings.stop_tg_on_exit}
-              disabled={busy}
-              onChange={(v) => onPanelChange({ stop_tg_on_exit: v })}
-            />
-          </section>
-
-          <section>
-            <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-signal-dim">
-              Zapret
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Game Filter">
-                <select
-                  className={inputClass}
-                  value={settings.game_filter}
-                  disabled={busy}
-                  onChange={(e) => onGameFilter(e.target.value)}
-                >
-                  <option value="off">Выкл</option>
-                  <option value="all">TCP + UDP</option>
-                  <option value="tcp">Только TCP</option>
-                  <option value="udp">Только UDP</option>
-                </select>
-              </Field>
-              <Field label="IPSet Filter">
-                <select
-                  className={inputClass}
-                  value={settings.ipset_filter}
-                  disabled={busy}
-                  onChange={(e) => onIpsetFilter(e.target.value)}
-                >
-                  <option value="loaded">loaded</option>
-                  <option value="none">none</option>
-                  <option value="any">any</option>
-                </select>
-              </Field>
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onUpdateIpset}
-              className="mt-3 rounded-xl border border-line px-3 py-2 text-xs font-semibold text-foam transition hover:border-signal/40 hover:text-signal disabled:opacity-50"
-            >
-              Обновить IPSet
-            </button>
-            <div className="mt-2 space-y-0.5">
+      <div className="panel-scroll flex-1 overflow-y-auto px-4 py-4">
+        {!settings ? (
+          <p className="text-sm text-mist">Загрузка…</p>
+        ) : (
+          <div className="space-y-6 pb-6">
+            <section>
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-mist">
+                Окно
+              </div>
               <ToggleRow
-                label="Автотест при старте"
-                hint="Только если нет сохранённой стратегии"
-                checked={settings.auto_probe_on_start}
+                label="Крестик сворачивает в трей"
+                hint="Выкл — полное закрытие приложения"
+                checked={settings.minimize_to_tray}
                 disabled={busy}
-                onChange={(v) => onPanelChange({ auto_probe_on_start: v })}
+                onChange={(v) => onPanelChange({ minimize_to_tray: v })}
               />
               <ToggleRow
-                label="Автостарт лучшей после теста"
-                checked={settings.auto_start_best}
+                label="Гасить zapret при выходе"
+                checked={settings.stop_bypass_on_exit}
                 disabled={busy}
-                onChange={(v) => onPanelChange({ auto_start_best: v })}
+                onChange={(v) => onPanelChange({ stop_bypass_on_exit: v })}
               />
-            </div>
-          </section>
+              <ToggleRow
+                label="Гасить TG при выходе"
+                hint="По умолчанию proxy остаётся"
+                checked={settings.stop_tg_on_exit}
+                disabled={busy}
+                onChange={(v) => onPanelChange({ stop_tg_on_exit: v })}
+              />
+            </section>
 
-          <section>
-            <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.2em] text-signal-dim">
-              Telegram · tg-ws-proxy
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Host">
-                <input
-                  className={inputClass}
-                  value={host}
+            <section>
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-mist">
+                Zapret
+              </div>
+              <div className="grid gap-3">
+                <Field label="Game Filter">
+                  <select
+                    className={inputClass}
+                    value={settings.game_filter}
+                    disabled={busy}
+                    onChange={(e) => onGameFilter(e.target.value)}
+                  >
+                    <option value="off">Выкл</option>
+                    <option value="all">TCP + UDP</option>
+                    <option value="tcp">Только TCP</option>
+                    <option value="udp">Только UDP</option>
+                  </select>
+                </Field>
+                <Field label="IPSet Filter">
+                  <select
+                    className={inputClass}
+                    value={settings.ipset_filter}
+                    disabled={busy}
+                    onChange={(e) => onIpsetFilter(e.target.value)}
+                  >
+                    <option value="loaded">loaded</option>
+                    <option value="none">none</option>
+                    <option value="any">any</option>
+                  </select>
+                </Field>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onUpdateIpset}
+                className="mt-3 rounded-xl border border-line px-3 py-2 text-xs font-semibold text-foam transition hover:border-signal/40 disabled:opacity-50"
+              >
+                Обновить IPSet
+              </button>
+              <div className="mt-2">
+                <ToggleRow
+                  label="Автотест при старте"
+                  hint="Если нет сохранённой стратегии"
+                  checked={settings.auto_probe_on_start}
                   disabled={busy}
-                  onChange={(e) => setHost(e.target.value)}
+                  onChange={(v) => onPanelChange({ auto_probe_on_start: v })}
                 />
-              </Field>
-              <Field label="Port">
-                <input
-                  className={inputClass}
-                  value={port}
+                <ToggleRow
+                  label="Автостарт лучшей после теста"
+                  checked={settings.auto_start_best}
                   disabled={busy}
-                  onChange={(e) => setPort(e.target.value)}
+                  onChange={(v) => onPanelChange({ auto_start_best: v })}
                 />
-              </Field>
-              <Field label="Secret (32 hex)">
-                <input
-                  className={inputClass}
-                  value={secret}
-                  disabled={busy}
-                  onChange={(e) => setSecret(e.target.value)}
-                />
-              </Field>
-              <Field label="Fake TLS domain">
-                <input
-                  className={inputClass}
-                  value={fakeTls}
-                  placeholder="пусто = выкл"
-                  disabled={busy}
-                  onChange={(e) => setFakeTls(e.target.value)}
-                />
-              </Field>
-              <Field label="buf-kb">
-                <input
-                  className={inputClass}
-                  value={bufKb}
-                  disabled={busy}
-                  onChange={(e) => setBufKb(e.target.value)}
-                />
-              </Field>
-              <Field label="pool-size">
-                <input
-                  className={inputClass}
-                  value={poolSize}
-                  disabled={busy}
-                  onChange={(e) => setPoolSize(e.target.value)}
-                />
-              </Field>
-            </div>
-            <div className="mt-2">
+              </div>
+            </section>
+
+            <section>
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-mist">
+                Telegram
+              </div>
+              <div className="grid gap-3">
+                <Field label="Host">
+                  <input className={inputClass} value={host} disabled={busy} onChange={(e) => setHost(e.target.value)} />
+                </Field>
+                <Field label="Port">
+                  <input className={inputClass} value={port} disabled={busy} onChange={(e) => setPort(e.target.value)} />
+                </Field>
+                <Field label="Secret">
+                  <input className={inputClass} value={secret} disabled={busy} onChange={(e) => setSecret(e.target.value)} />
+                </Field>
+                <Field label="Fake TLS domain">
+                  <input
+                    className={inputClass}
+                    value={fakeTls}
+                    placeholder="пусто = выкл"
+                    disabled={busy}
+                    onChange={(e) => setFakeTls(e.target.value)}
+                  />
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="buf-kb">
+                    <input className={inputClass} value={bufKb} disabled={busy} onChange={(e) => setBufKb(e.target.value)} />
+                  </Field>
+                  <Field label="pool-size">
+                    <input
+                      className={inputClass}
+                      value={poolSize}
+                      disabled={busy}
+                      onChange={(e) => setPoolSize(e.target.value)}
+                    />
+                  </Field>
+                </div>
+              </div>
               <ToggleRow
                 label="Автостарт TG"
                 checked={settings.tg_auto_start}
@@ -262,36 +249,33 @@ export function SettingsPanel({
                 onChange={(v) => onPanelChange({ tg_auto_start: v })}
               />
               <ToggleRow
-                label="Отключить CF proxy fallback"
+                label="Отключить CF proxy"
                 checked={noCfproxy}
                 disabled={busy}
                 onChange={setNoCfproxy}
               />
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                onTgSave({
-                  host,
-                  port: Number(port) || 1443,
-                  secret,
-                  fake_tls_domain: fakeTls,
-                  no_cfproxy: noCfproxy,
-                  buf_kb: Number(bufKb) || 256,
-                  pool_size: Number(poolSize) || 4,
-                })
-              }
-              className="mt-3 rounded-xl bg-signal px-3 py-2 text-xs font-semibold text-ink transition hover:brightness-110 disabled:opacity-50"
-            >
-              Сохранить TG
-            </button>
-            <p className="mt-2 text-[11px] text-mist/55">
-              Если proxy уже запущен — после сохранения он перезапустится с новыми параметрами.
-            </p>
-          </section>
-        </div>
-      ) : null}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  onTgSave({
+                    host,
+                    port: Number(port) || 1443,
+                    secret,
+                    fake_tls_domain: fakeTls,
+                    no_cfproxy: noCfproxy,
+                    buf_kb: Number(bufKb) || 256,
+                    pool_size: Number(poolSize) || 4,
+                  })
+                }
+                className="mt-3 w-full rounded-xl bg-signal px-3 py-2.5 text-xs font-semibold text-ink disabled:opacity-50"
+              >
+                Сохранить TG
+              </button>
+            </section>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

@@ -48,6 +48,7 @@ export type ProbeResult = {
   best_name: string | null
   results: ProbeStrategyResult[]
   message: string
+  tested_at?: string | null
 }
 
 export type ProbeDoneEvent = {
@@ -86,6 +87,7 @@ export type SettingsSnapshot = {
   auto_start_best: boolean
   stop_bypass_on_exit: boolean
   stop_tg_on_exit: boolean
+  minimize_to_tray: boolean
   tg_auto_start: boolean
   tg_host: string
   tg_port: number
@@ -105,6 +107,7 @@ export type PanelSettingsPatch = {
   auto_start_best?: boolean
   stop_bypass_on_exit?: boolean
   stop_tg_on_exit?: boolean
+  minimize_to_tray?: boolean
   tg_auto_start?: boolean
 }
 
@@ -122,6 +125,10 @@ export type TgSettingsPatch = {
 export type SettingActionResult = {
   settings: SettingsSnapshot
   message: string
+}
+
+export async function getLastProbe(): Promise<ProbeResult | null> {
+  return invoke('get_last_probe')
 }
 
 export async function getStatus(): Promise<BypassStatus> {
