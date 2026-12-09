@@ -192,9 +192,8 @@ pub fn expand_vars(raw: &str, vars: &HashMap<String, String>) -> String {
         match after.find('%') {
             Some(end) => {
                 let name = &after[..end];
-                let valid = !name.is_empty()
-                    && !name.contains(char::is_whitespace)
-                    && !name.contains('"');
+                let valid =
+                    !name.is_empty() && !name.contains(char::is_whitespace) && !name.contains('"');
                 if valid {
                     if let Some(v) = vars.get(&name.to_ascii_uppercase()) {
                         out.push_str(v);
@@ -631,14 +630,27 @@ mod tests {
     #[test]
     fn natural_order() {
         let mut v = vec![
-            "general (ALT10)", "general (ALT2)", "general", "general (ALT)",
-            "general (FAKE TLS AUTO)", "general (ALT11)", "general (ALT3)",
+            "general (ALT10)",
+            "general (ALT2)",
+            "general",
+            "general (ALT)",
+            "general (FAKE TLS AUTO)",
+            "general (ALT11)",
+            "general (ALT3)",
         ];
         v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, [
-            "general", "general (ALT)", "general (ALT2)", "general (ALT3)",
-            "general (ALT10)", "general (ALT11)", "general (FAKE TLS AUTO)",
-        ]);
+        assert_eq!(
+            v,
+            [
+                "general",
+                "general (ALT)",
+                "general (ALT2)",
+                "general (ALT3)",
+                "general (ALT10)",
+                "general (ALT11)",
+                "general (FAKE TLS AUTO)",
+            ]
+        );
     }
 
     fn fixture(ver: &str, name: &str) -> String {
@@ -649,24 +661,42 @@ mod tests {
         let mut v = HashMap::new();
         v.insert("GAMEFILTERTCP".into(), "12".into());
         v.insert("GAMEFILTERUDP".into(), "12".into());
-        v.insert("YOUTUBEWSOPTIONS".into(), "--wf-tcp-empty=1 --lua-init=@\"..\\lua\\wssize-retry.lua\"".into());
-        v.insert("YOUTUBEWSPROFILE".into(), "--name=GooglevideoWS --filter-tcp=443 --new".into());
+        v.insert(
+            "YOUTUBEWSOPTIONS".into(),
+            "--wf-tcp-empty=1 --lua-init=@\"..\\lua\\wssize-retry.lua\"".into(),
+        );
+        v.insert(
+            "YOUTUBEWSPROFILE".into(),
+            "--name=GooglevideoWS --filter-tcp=443 --new".into(),
+        );
         v.extend(base_vars(Path::new(r"C:\z")));
         v
     }
 
     #[test]
     fn ids_are_stable() {
-        assert_eq!(strategy_id("general (FAKE TLS AUTO ALT2)"), "general--fake-tls-auto-alt2-");
+        assert_eq!(
+            strategy_id("general (FAKE TLS AUTO ALT2)"),
+            "general--fake-tls-auto-alt2-"
+        );
         assert_eq!(strategy_id("general"), "general");
     }
 
     #[test]
     fn extracts_all_v1_fixtures() {
-        for name in ["general.bat", "general (ALT).bat", "general (FAKE TLS AUTO).bat", "general (SIMPLE FAKE).bat"] {
+        for name in [
+            "general.bat",
+            "general (ALT).bat",
+            "general (FAKE TLS AUTO).bat",
+            "general (SIMPLE FAKE).bat",
+        ] {
             let raw = extract_command(&fixture("1.10.1", name)).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(raw.exe_name, "winws.exe");
-            assert!(raw.args.starts_with("--wf-tcp="), "{name}: {}", &raw.args[..40]);
+            assert!(
+                raw.args.starts_with("--wf-tcp="),
+                "{name}: {}",
+                &raw.args[..40]
+            );
             assert!(raw.args.contains("--new"));
             assert!(!raw.args.ends_with('^'));
             let argv = tokenize(&raw.args);
@@ -676,7 +706,12 @@ mod tests {
 
     #[test]
     fn extracts_all_v2_fixtures_across_blank_lines() {
-        for name in ["general.bat", "general (ALT).bat", "general (FAKE TLS AUTO).bat", "general (SIMPLE FAKE).bat"] {
+        for name in [
+            "general.bat",
+            "general (ALT).bat",
+            "general (FAKE TLS AUTO).bat",
+            "general (SIMPLE FAKE).bat",
+        ] {
             let text = fixture("2.0.0", name);
             let raw = extract_command(&text).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(raw.exe_name, "winws2.exe");
@@ -684,7 +719,10 @@ mod tests {
             assert!(!raw.args.contains('^'));
             // Последний профиль (GameFilter UDP) идёт после множества пустых строк.
             assert!(raw.args.contains("%GameFilterUDP% --ipset="), "{name}");
-            assert!(raw.args.contains("--lua-init=@\"%LUA%zapret-lib.lua\""), "{name}");
+            assert!(
+                raw.args.contains("--lua-init=@\"%LUA%zapret-lib.lua\""),
+                "{name}"
+            );
             let new_count = raw.args.matches("--new").count();
             let file_new = text.matches("--new").count();
             assert_eq!(new_count, file_new, "{name}: потеряны профили");
@@ -695,12 +733,21 @@ mod tests {
     fn expands_and_tokenizes_v2() {
         let raw = extract_command(&fixture("2.0.0", "general.bat")).unwrap();
         let argv = tokenize(&expand_vars(&raw.args, &vars_v2()));
-        assert!(argv.iter().any(|a| a == r"--lua-init=@C:\z\lua\zapret-lib.lua"));
-        assert!(argv.iter().any(|a| a == r"--lua-init=@..\lua\wssize-retry.lua"));
+        assert!(argv
+            .iter()
+            .any(|a| a == r"--lua-init=@C:\z\lua\zapret-lib.lua"));
+        assert!(argv
+            .iter()
+            .any(|a| a == r"--lua-init=@..\lua\wssize-retry.lua"));
         assert!(argv.iter().any(|a| a == "--name=GooglevideoWS"));
         assert!(argv.iter().any(|a| a == "--name=Domain Quic"));
-        assert!(argv.iter().any(|a| a == r"--hostlist=C:\z\lists\list-general-user.txt"));
-        assert!(argv.iter().all(|a| !a.contains('%')), "остались %VAR%: {argv:?}");
+        assert!(argv
+            .iter()
+            .any(|a| a == r"--hostlist=C:\z\lists\list-general-user.txt"));
+        assert!(
+            argv.iter().all(|a| !a.contains('%')),
+            "остались %VAR%: {argv:?}"
+        );
         assert!(argv.iter().all(|a| !a.is_empty()));
     }
 
@@ -723,7 +770,10 @@ mod tests {
             vec!["--name=IP TLS", r"--a=@C:\p q\x.lua", "--b"]
         );
         assert_eq!(tokenize(r#"--x="""#), vec!["--x="]);
-        assert_eq!(tokenize("--dpi-desync-fake-tls=^! --b"), vec!["--dpi-desync-fake-tls=!", "--b"]);
+        assert_eq!(
+            tokenize("--dpi-desync-fake-tls=^! --b"),
+            vec!["--dpi-desync-fake-tls=!", "--b"]
+        );
         assert_eq!(tokenize(r#"--a="x^y""#), vec!["--a=x^y"]);
     }
 
@@ -735,20 +785,38 @@ mod tests {
     #[test]
     fn game_filter_v1() {
         assert_eq!(parse_game_filter(None, Generation::V1).mode, GameMode::Off);
-        assert_eq!(parse_game_filter(Some("all\r\n"), Generation::V1).mode, GameMode::All);
-        assert_eq!(parse_game_filter(Some("tcp"), Generation::V1).mode, GameMode::Tcp);
-        assert_eq!(parse_game_filter(Some("udp"), Generation::V1).mode, GameMode::Udp);
+        assert_eq!(
+            parse_game_filter(Some("all\r\n"), Generation::V1).mode,
+            GameMode::All
+        );
+        assert_eq!(
+            parse_game_filter(Some("tcp"), Generation::V1).mode,
+            GameMode::Tcp
+        );
+        assert_eq!(
+            parse_game_filter(Some("udp"), Generation::V1).mode,
+            GameMode::Udp
+        );
     }
 
     #[test]
     fn game_filter_v2() {
-        let gf = parse_game_filter(Some("mode=tcp\r\ntcp=1000-2000,3000\r\nudp=bogus\r\n"), Generation::V2);
+        let gf = parse_game_filter(
+            Some("mode=tcp\r\ntcp=1000-2000,3000\r\nudp=bogus\r\n"),
+            Generation::V2,
+        );
         assert_eq!(gf.mode, GameMode::Tcp);
         assert_eq!(gf.tcp_range, "1000-2000,3000");
         assert_eq!(gf.udp_range, GAME_RANGE_DEFAULT);
-        assert_eq!(parse_game_filter(Some("mode=disabled"), Generation::V2).mode, GameMode::Off);
+        assert_eq!(
+            parse_game_filter(Some("mode=disabled"), Generation::V2).mode,
+            GameMode::Off
+        );
         // Старый формат читается и 2.x.
-        assert_eq!(parse_game_filter(Some("all"), Generation::V2).mode, GameMode::All);
+        assert_eq!(
+            parse_game_filter(Some("all"), Generation::V2).mode,
+            GameMode::All
+        );
     }
 
     #[test]
@@ -758,7 +826,11 @@ mod tests {
         fs::create_dir_all(root.join("bin")).unwrap();
         fs::write(root.join("bin").join("winws2.exe"), b"").unwrap();
         fs::create_dir_all(root.join("utils")).unwrap();
-        fs::write(game_flag_path(root), "mode=disabled\ntcp=5000\nudp=6000-7000\n").unwrap();
+        fs::write(
+            game_flag_path(root),
+            "mode=disabled\ntcp=5000\nudp=6000-7000\n",
+        )
+        .unwrap();
         write_game_filter(root, GameMode::All).unwrap();
         let gf = read_game_filter(root);
         assert_eq!(gf.mode, GameMode::All);
@@ -786,8 +858,13 @@ mod tests {
         fs::write(lists.join("list-general-user.txt"), "").unwrap();
         fs::write(lists.join("list-exclude-user.txt"), "my.site\n").unwrap();
         ensure_user_lists(dir.path());
-        assert!(fs::read_to_string(lists.join("list-general-user.txt")).unwrap().contains("domain.example.abc"));
-        assert_eq!(fs::read_to_string(lists.join("list-exclude-user.txt")).unwrap(), "my.site\n");
+        assert!(fs::read_to_string(lists.join("list-general-user.txt"))
+            .unwrap()
+            .contains("domain.example.abc"));
+        assert_eq!(
+            fs::read_to_string(lists.join("list-exclude-user.txt")).unwrap(),
+            "my.site\n"
+        );
         assert!(lists.join("ipset-exclude-user.txt").exists());
     }
 
@@ -808,16 +885,35 @@ mod tests {
             let root = Path::new(dir);
             let env = evaluate_with_service(root).expect("service.bat");
             println!("== {dir} ({:?})", generation(root));
-            for k in ["GAMEFILTERTCP", "GAMEFILTERUDP", "YOUTUBEWSOPTIONS", "YOUTUBEWSPROFILE"] {
+            for k in [
+                "GAMEFILTERTCP",
+                "GAMEFILTERUDP",
+                "YOUTUBEWSOPTIONS",
+                "YOUTUBEWSPROFILE",
+            ] {
                 println!("   {k} = {:?}", env.get(k));
             }
             let strategies = list_strategies(root).unwrap();
             assert!(!strategies.is_empty());
             for s in &strategies {
-                let spec = build_launch(root, s, &env).unwrap_or_else(|e| panic!("{}: {e}", s.name));
-                assert!(spec.args.iter().all(|a| !a.contains('%') && !a.contains('^')), "{}: {:?}", s.name, spec.args);
+                let spec =
+                    build_launch(root, s, &env).unwrap_or_else(|e| panic!("{}: {e}", s.name));
+                assert!(
+                    spec.args
+                        .iter()
+                        .all(|a| !a.contains('%') && !a.contains('^')),
+                    "{}: {:?}",
+                    s.name,
+                    spec.args
+                );
                 for a in &spec.args {
-                    for prefix in ["--hostlist=", "--ipset=", "--hostlist-exclude=", "--ipset-exclude=", "--lua-init=@"] {
+                    for prefix in [
+                        "--hostlist=",
+                        "--ipset=",
+                        "--hostlist-exclude=",
+                        "--ipset-exclude=",
+                        "--lua-init=@",
+                    ] {
                         if let Some(p) = a.strip_prefix(prefix) {
                             let path = spec.cwd.join(p);
                             assert!(path.exists(), "{}: нет файла {}", s.name, path.display());

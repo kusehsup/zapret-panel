@@ -6,15 +6,15 @@
 //! Паника внутри команды превращается в ошибку, а не роняет приложение.
 
 use crate::admin;
-use crate::events;
 use crate::config::{validate_secret, DEFAULT_TG_PORT};
+use crate::events;
 use crate::paths::zapret_dir;
 use crate::probe;
 use crate::process::{self, find_strategy, list_strategies as list_strategies_inner, stop_all};
 use crate::state::{
-    ensure_tg_secret, load_config, unix_now, HealthSnapshot, request_probe_cancel, status_from, update_config, BypassStatus,
-    PanelSettingsPatch, ProbeResult, SettingsSnapshot, SharedState, StrategyInfo, TgSettingsPatch,
-    TgStatus, UpdateInfo,
+    ensure_tg_secret, load_config, request_probe_cancel, status_from, unix_now, update_config,
+    BypassStatus, HealthSnapshot, PanelSettingsPatch, ProbeResult, SettingsSnapshot, SharedState,
+    StrategyInfo, TgSettingsPatch, TgStatus, UpdateInfo,
 };
 use crate::sync::lock;
 use crate::tg;
@@ -149,7 +149,11 @@ pub async fn get_preferred_strategy() -> Result<Option<String>, String> {
     Ok(load_config().last_good_strategy)
 }
 
-pub fn do_start_bypass(strategy_id: &str, app: &AppHandle, state: &SharedState) -> Result<BypassStatus, String> {
+pub fn do_start_bypass(
+    strategy_id: &str,
+    app: &AppHandle,
+    state: &SharedState,
+) -> Result<BypassStatus, String> {
     cancel_probe_and_wait(state);
     let strategy = find_strategy(strategy_id)?;
     stop_all(state);
@@ -685,8 +689,10 @@ pub async fn set_ipset_filter(mode: String, app: AppHandle) -> Result<SettingAct
 #[tauri::command]
 pub async fn update_ipset_list(app: AppHandle) -> Result<(), String> {
     emit_job(&app, "ipset", "Обновляю IPSet…");
-    spawn_job(&app, "ipset", |app| {
-        match zapret_settings::update_ipset_list() {
+    spawn_job(
+        &app,
+        "ipset",
+        |app| match zapret_settings::update_ipset_list() {
             Ok(msg) => {
                 let state = app.state::<SharedState>();
                 let msg = match maybe_restart_bypass(&app, state.inner()) {
@@ -697,8 +703,8 @@ pub async fn update_ipset_list(app: AppHandle) -> Result<(), String> {
                 emit_job(&app, "ipset-done", msg);
             }
             Err(e) => emit_job(&app, "ipset-error", e),
-        }
-    });
+        },
+    );
     Ok(())
 }
 
@@ -723,7 +729,10 @@ pub async fn get_health(app: AppHandle) -> Result<Option<HealthSnapshot>, String
 /// Проверить Discord/YouTube прямо сейчас.
 #[tauri::command]
 pub async fn check_health_now(app: AppHandle) -> Result<HealthSnapshot, String> {
-    blocking(app, |app, state| Ok(crate::monitor::run_health_check(app, state))).await
+    blocking(app, |app, state| {
+        Ok(crate::monitor::run_health_check(app, state))
+    })
+    .await
 }
 
 #[tauri::command]

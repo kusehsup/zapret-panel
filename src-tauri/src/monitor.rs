@@ -151,12 +151,7 @@ fn tick_health(app: &AppHandle, gate: &Mutex<MonitorGate>) {
         let mut guard = lock(&state);
         sync_child(&mut guard.child);
         let running = guard.child.is_some() || winws_running_cached();
-        (
-            guard.want_bypass,
-            guard.probing,
-            guard.maintenance,
-            running,
-        )
+        (guard.want_bypass, guard.probing, guard.maintenance, running)
     };
 
     if !want_bypass || !running || probing || maintenance {

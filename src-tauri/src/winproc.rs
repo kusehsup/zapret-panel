@@ -15,7 +15,9 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_CANCELLED, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     WAIT_TIMEOUT,
 };
-use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -156,7 +158,11 @@ pub fn wait_pid_exit(pid: u32, timeout: Duration) -> bool {
 }
 
 /// Запустить exe через UAC («runas»).
-pub fn shell_runas(exe: &std::path::Path, params: &str, cwd: &std::path::Path) -> Result<(), String> {
+pub fn shell_runas(
+    exe: &std::path::Path,
+    params: &str,
+    cwd: &std::path::Path,
+) -> Result<(), String> {
     let verb = wide("runas");
     let file = wide(exe.as_os_str());
     let params = wide(params);
@@ -175,7 +181,9 @@ pub fn shell_runas(exe: &std::path::Path, params: &str, cwd: &std::path::Path) -
             if err == ERROR_CANCELLED {
                 return Err("Запрос прав администратора отменён".into());
             }
-            return Err(format!("Не удалось запросить права администратора (код {err})"));
+            return Err(format!(
+                "Не удалось запросить права администратора (код {err})"
+            ));
         }
     }
     Ok(())

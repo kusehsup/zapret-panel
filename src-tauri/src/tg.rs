@@ -98,7 +98,9 @@ fn install_latest() -> Result<String, String> {
     write_atomic(&exe_path(), &bytes)?;
     write_atomic(
         &version_path(),
-        serde_json::json!({ "tag": release.tag_name }).to_string().as_bytes(),
+        serde_json::json!({ "tag": release.tag_name })
+            .to_string()
+            .as_bytes(),
     )?;
     Ok(release.tag_name)
 }
@@ -164,7 +166,10 @@ pub fn start(state: &SharedState) -> Result<TgStatus, String> {
 /// Ссылка для Telegram в том же формате, что печатает сам tg-ws-proxy.
 pub fn proxy_link(host: &str, port: u16, secret: &str, fake_tls_domain: Option<&str>) -> String {
     let host = if host == "0.0.0.0" { "127.0.0.1" } else { host };
-    match fake_tls_domain.map(str::trim).filter(|d| !d.is_empty() && d.is_ascii()) {
+    match fake_tls_domain
+        .map(str::trim)
+        .filter(|d| !d.is_empty() && d.is_ascii())
+    {
         Some(domain) => {
             let hex: String = domain.bytes().map(|b| format!("{b:02x}")).collect();
             format!("tg://proxy?server={host}&port={port}&secret=ee{secret}{hex}")

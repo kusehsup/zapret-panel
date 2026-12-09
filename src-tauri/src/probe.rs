@@ -220,8 +220,16 @@ fn run_probe_inner(
             TARGETS.len(),
             targets
                 .iter()
-                .map(|t| format!("{}={}{}", t.name, if t.ok { "ok" } else { "fail" },
-                    if t.ok || t.detail.is_empty() { String::new() } else { format!(" ({})", t.detail) }))
+                .map(|t| format!(
+                    "{}={}{}",
+                    t.name,
+                    if t.ok { "ok" } else { "fail" },
+                    if t.ok || t.detail.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", t.detail)
+                    }
+                ))
                 .collect::<Vec<_>>()
                 .join(", ")
         );
@@ -272,7 +280,10 @@ fn run_probe_inner(
                     if score == TARGETS.len() as u32 {
                         format!("Лучший вариант: {name}")
                     } else {
-                        format!("Лучший вариант: {name} (Discord/YouTube: {score}/{})", TARGETS.len())
+                        format!(
+                            "Лучший вариант: {name} (Discord/YouTube: {score}/{})",
+                            TARGETS.len()
+                        )
                     },
                 )
             }
@@ -283,7 +294,10 @@ fn run_probe_inner(
             ),
         }
     };
-    log::info!("автотест завершён{}: {message}", if aborted { " (прерван)" } else { "" });
+    log::info!(
+        "автотест завершён{}: {message}",
+        if aborted { " (прерван)" } else { "" }
+    );
 
     let result = ProbeResult {
         best_id: best_id.clone(),

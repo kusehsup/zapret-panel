@@ -202,11 +202,12 @@ pub fn read_local_version() -> String {
 
 pub fn status_from(state: &AppState) -> BypassStatus {
     let running = state.child.is_some() || crate::process::winws_running_cached();
-    let message = if !state.probing && running && (state.message == MSG_READY || state.message.is_empty()) {
-        "zapret активен".into()
-    } else {
-        state.message.clone()
-    };
+    let message =
+        if !state.probing && running && (state.message == MSG_READY || state.message.is_empty()) {
+            "zapret активен".into()
+        } else {
+            state.message.clone()
+        };
     BypassStatus {
         running,
         strategy: state.strategy.clone(),

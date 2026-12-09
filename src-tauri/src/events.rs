@@ -27,14 +27,22 @@ static LAST: Mutex<Last> = Mutex::new(Last {
 });
 
 fn key(s: &BypassStatus) -> StatusKey {
-    (s.running, s.strategy.clone(), s.pid, s.message.clone(), s.probing)
+    (
+        s.running,
+        s.strategy.clone(),
+        s.pid,
+        s.message.clone(),
+        s.probing,
+    )
 }
 
 fn update_tray(app: &AppHandle, running: bool) {
     if let Some(item) = app.try_state::<TrayToggle>() {
-        let _ = item
-            .0
-            .set_text(if running { "Выключить обход" } else { "Включить обход" });
+        let _ = item.0.set_text(if running {
+            "Выключить обход"
+        } else {
+            "Включить обход"
+        });
     }
 }
 

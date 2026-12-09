@@ -134,7 +134,12 @@ pub fn start_strategy(
     };
     flowseal::ensure_tcp_timestamps();
     let spec = flowseal::build_launch(&root, strategy, env)?;
-    log::info!("start {} · {} {:?}", strategy.name, spec.exe.display(), spec.args);
+    log::info!(
+        "start {} · {} {:?}",
+        strategy.name,
+        spec.exe.display(),
+        spec.args
+    );
 
     let mut child = spawn(&spec, app.is_some())?;
     if let Some(app) = app {
@@ -154,7 +159,11 @@ pub fn start_strategy(
     while Instant::now() < deadline {
         if let Ok(Some(status)) = child.try_wait() {
             mark_winws_running(false);
-            log::warn!("{}: процесс завершился сразу, код {:?}", strategy.name, status.code());
+            log::warn!(
+                "{}: процесс завершился сразу, код {:?}",
+                strategy.name,
+                status.code()
+            );
             return Err(format!(
                 "{} сразу завершился (код {}). Подробности — в журнале.",
                 spec.exe.file_name().unwrap_or_default().to_string_lossy(),

@@ -19,7 +19,10 @@ fn ipset_backup_path() -> PathBuf {
 }
 
 pub fn get_game_filter() -> String {
-    flowseal::read_game_filter(&zapret_dir()).mode.as_str().into()
+    flowseal::read_game_filter(&zapret_dir())
+        .mode
+        .as_str()
+        .into()
 }
 
 pub fn set_game_filter(mode: &str) -> Result<String, String> {
@@ -81,10 +84,7 @@ pub fn set_ipset_filter(mode: &str) -> Result<String, String> {
             } else if current == "loaded" {
                 Ok("loaded".into())
             } else {
-                Err(
-                    "Нет backup ipset-all.txt. Сначала нажми «Обновить IPSet»."
-                        .into(),
-                )
+                Err("Нет backup ipset-all.txt. Сначала нажми «Обновить IPSet».".into())
             }
         }
         _ => Err("Режим IPSet: none | loaded | any".into()),
@@ -97,8 +97,8 @@ pub fn update_ipset_list() -> Result<String, String> {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
 
-    let bytes = download_bytes(IPSET_URL, Duration::from_secs(120))
-        .map_err(|e| format!("IPSet: {e}"))?;
+    let bytes =
+        download_bytes(IPSET_URL, Duration::from_secs(120)).map_err(|e| format!("IPSet: {e}"))?;
     let buf = String::from_utf8_lossy(&bytes).to_string();
     if buf.trim().is_empty() {
         return Err("Пустой IPSet с GitHub".into());

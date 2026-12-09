@@ -202,6 +202,36 @@ pub fn ensure_tg_secret() -> Result<String, String> {
 mod tests {
     use super::*;
 
+    /// Конфиг, сохранённый панелью 0.4 (secret заменён), должен читаться без потерь.
+    #[test]
+    fn reads_real_v04_config() {
+        let raw = include_str!("../tests/fixtures/panel-config-0.4.json");
+        let c: PanelConfig = serde_json::from_str(raw).expect("0.4 config parses");
+        assert_eq!(
+            c.last_good_strategy.as_deref(),
+            Some("general--fake-tls-auto-alt2-")
+        );
+        assert_eq!(
+            c.tg_secret.as_deref(),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(c.tg_fake_tls_domain, None);
+        let probe = c.last_probe.expect("last_probe kept");
+        assert!(!probe.results.is_empty());
+        assert!(!probe.aborted);
+        let original: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let roundtrip = serde_json::to_value(PanelConfig {
+            last_probe: None,
+            ..serde_json::from_str(raw).unwrap()
+        })
+        .unwrap();
+        for key in original.as_object().unwrap().keys() {
+            if key != "last_probe" {
+                assert_eq!(original[key], roundtrip[key], "field {key} changed");
+            }
+        }
+    }
+
     #[test]
     fn defaults_match_previous_release() {
         let c = PanelConfig::default();
@@ -232,7 +262,10 @@ mod tests {
         let c: PanelConfig = serde_json::from_str(raw).unwrap();
         assert_eq!(c.last_good_strategy.as_deref(), Some("general--alt-"));
         assert!(!c.auto_start_best);
-        assert_eq!(c.last_probe.unwrap().tested_at.as_deref(), Some("1765000000"));
+        assert_eq!(
+            c.last_probe.unwrap().tested_at.as_deref(),
+            Some("1765000000")
+        );
     }
 
     #[test]

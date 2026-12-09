@@ -41,7 +41,10 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
         return if out.status.success() {
             Ok(())
         } else {
-            Err(format!("Не удалось отключить автозапуск: {}", output_text(&out)))
+            Err(format!(
+                "Не удалось отключить автозапуск: {}",
+                output_text(&out)
+            ))
         };
     }
 
@@ -56,7 +59,10 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("Не удалось включить автозапуск: {}", output_text(&out)))
+        Err(format!(
+            "Не удалось включить автозапуск: {}",
+            output_text(&out)
+        ))
     }
 }
 

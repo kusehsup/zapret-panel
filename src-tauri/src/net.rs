@@ -41,7 +41,9 @@ pub fn fetch_latest_release(repo: &str) -> Result<GhRelease, String> {
         .map_err(|e| format!("GitHub ({repo}): {e}"))?;
     let status = resp.status();
     if status.as_u16() == 403 || status.as_u16() == 429 {
-        return Err(format!("GitHub ({repo}): превышен лимит запросов, попробуй позже"));
+        return Err(format!(
+            "GitHub ({repo}): превышен лимит запросов, попробуй позже"
+        ));
     }
     if !status.is_success() {
         return Err(format!("GitHub ({repo}): HTTP {status}"));
