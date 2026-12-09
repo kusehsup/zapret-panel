@@ -1,11 +1,12 @@
-use crate::process::{
-    kill_winws, list_strategies, reap_child, start_strategy, take_child, winws_running_cached,
-};
+use crate::flowseal;
+use crate::paths::zapret_dir;
+use crate::process::{kill_winws, list_strategies, reap_child, start_strategy, stop_all};
 use crate::state::{
     update_config, ProbeProgress, ProbeResult, ProbeStrategyResult, ProbeTargetResult, SharedState,
 };
+use crate::sync::lock;
 use std::sync::atomic::Ordering;
-use std::sync::{mpsc, MutexGuard};
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -23,7 +24,7 @@ fn probe_url(url: &str, label: &str) -> ProbeTargetResult {
     let client = match reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(4))
         .redirect(reqwest::redirect::Policy::limited(5))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ZapretPanel/0.1")
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) ZapretPanel")
         .build()
     {
         Ok(c) => c,
@@ -84,47 +85,48 @@ fn probe_targets() -> Vec<ProbeTargetResult> {
     out
 }
 
-fn stop_outside_lock(state: &SharedState) {
-    let old = {
-        let Ok(mut guard) = state.lock() else {
-            kill_winws();
-            return;
-        };
-        take_child(&mut guard.child)
-    };
-    if let Some(c) = old {
-        reap_child(c);
-    }
-    kill_winws();
-    let _ = winws_running_cached();
-}
-
 pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, String> {
     let cancel_flag = {
-        let mut guard = state.lock().map_err(|e| e.to_string())?;
+        let mut guard = lock(state);
         if guard.probing {
-            return Err("Тест уже идёт".into());
+            return Err("Автотест уже идёт".into());
         }
         guard.probe_cancel.store(false, Ordering::SeqCst);
         guard.probing = true;
+        guard.want_bypass = false;
         guard.message = "Идёт автотест стратегий…".into();
-        let old = take_child(&mut guard.child);
-        let flag = guard.probe_cancel.clone();
-        drop(guard);
-        if let Some(c) = old {
-            reap_child(c);
-        }
-        kill_winws();
-        flag
+        guard.probe_cancel.clone()
     };
+    crate::events::notify_bypass(&app, false);
+    // Что бы ни случилось дальше — флаг probing снимаем.
+    let result = run_probe_inner(&app, state, &cancel_flag);
+    if result.is_err() {
+        stop_all(state);
+    }
+    {
+        let mut guard = lock(state);
+        guard.probing = false;
+        guard.probe_cancel.store(false, Ordering::SeqCst);
+        if let Err(e) = &result {
+            guard.message = e.clone();
+        }
+    }
+    result
+}
+
+fn run_probe_inner(
+    app: &AppHandle,
+    state: &SharedState,
+    cancel_flag: &std::sync::atomic::AtomicBool,
+) -> Result<ProbeResult, String> {
+    let app = app.clone();
+    stop_all(state);
 
     let strategies = list_strategies()?;
     if strategies.is_empty() {
-        let mut guard = state.lock().map_err(|e| e.to_string())?;
-        guard.probing = false;
-        guard.message = "Нет стратегий — сначала обнови Flowseal".into();
-        return Err(guard.message.clone());
+        return Err("Нет стратегий — сначала обнови Flowseal".into());
     }
+    let env = flowseal::evaluate_env(&zapret_dir());
 
     let total = strategies.len();
     let mut results: Vec<ProbeStrategyResult> = Vec::new();
@@ -150,15 +152,15 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
         );
 
         // Drop any previous child without holding the mutex during taskkill/spawn.
-        stop_outside_lock(state);
+        stop_all(state);
         if cancel_flag.load(Ordering::SeqCst) {
             aborted = true;
             break;
         }
 
-        match start_strategy(strategy, None) {
+        match start_strategy(strategy, None, Some(&env)) {
             Ok(child) => {
-                let mut guard = lock(state)?;
+                let mut guard = lock(state);
                 if cancel_flag.load(Ordering::SeqCst) {
                     drop(guard);
                     reap_child(child);
@@ -171,6 +173,7 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
                 guard.message = format!("Тест: {}", strategy.name);
             }
             Err(e) => {
+                log::warn!("автотест {}: не запустилась: {e}", strategy.name);
                 results.push(ProbeStrategyResult {
                     id: strategy.id.clone(),
                     name: strategy.name.clone(),
@@ -211,6 +214,25 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
 
         let targets = probe_targets();
         let score = targets.iter().filter(|t| t.ok).count() as u32;
+        log::info!(
+            "автотест {}: {score}/{} · {}",
+            strategy.name,
+            TARGETS.len(),
+            targets
+                .iter()
+                .map(|t| format!(
+                    "{}={}{}",
+                    t.name,
+                    if t.ok { "ok" } else { "fail" },
+                    if t.ok || t.detail.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", t.detail)
+                    }
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         results.push(ProbeStrategyResult {
             id: strategy.id.clone(),
             name: strategy.name.clone(),
@@ -222,7 +244,7 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
             best = Some((strategy.id.clone(), strategy.name.clone(), score));
         }
 
-        stop_outside_lock(state);
+        stop_all(state);
         thread::sleep(Duration::from_millis(200));
 
         if score == TARGETS.len() as u32 {
@@ -258,7 +280,10 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
                     if score == TARGETS.len() as u32 {
                         format!("Лучший вариант: {name}")
                     } else {
-                        format!("Лучший вариант: {name} (Discord/YouTube: {score}/{})", TARGETS.len())
+                        format!(
+                            "Лучший вариант: {name} (Discord/YouTube: {score}/{})",
+                            TARGETS.len()
+                        )
                     },
                 )
             }
@@ -269,6 +294,10 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
             ),
         }
     };
+    log::info!(
+        "автотест завершён{}: {message}",
+        if aborted { " (прерван)" } else { "" }
+    );
 
     let result = ProbeResult {
         best_id: best_id.clone(),
@@ -276,6 +305,7 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
         results: results.clone(),
         message: message.clone(),
         tested_at: tested_at.clone(),
+        aborted,
     };
     // Persist even partial runs so the UI can show history.
     if !results.is_empty() {
@@ -284,12 +314,10 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
 
     {
         let old = {
-            let mut guard = lock(state)?;
-            guard.probing = false;
-            guard.probe_cancel.store(false, Ordering::SeqCst);
+            let mut guard = lock(state);
             guard.strategy = best_id.clone();
             guard.message = message.clone();
-            take_child(&mut guard.child)
+            guard.child.take()
         };
         if let Some(c) = old {
             reap_child(c);
@@ -310,8 +338,4 @@ pub fn run_probe(app: AppHandle, state: &SharedState) -> Result<ProbeResult, Str
     );
 
     Ok(result)
-}
-
-fn lock(state: &SharedState) -> Result<MutexGuard<'_, crate::state::AppState>, String> {
-    state.lock().map_err(|e| e.to_string())
 }

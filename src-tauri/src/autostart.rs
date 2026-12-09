@@ -1,20 +1,29 @@
-use std::os::windows::process::CommandExt;
-use std::process::Command;
+//! Автозапуск через Планировщик заданий (с наивысшими правами — zapret
+//! требует администратора, а UAC при входе в систему не нужен).
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::winproc::hidden_command;
+use std::process::{Output, Stdio};
+
 const TASK_NAME: &str = "ZapretPanel";
+/// Аргумент, с которым панель стартует из автозапуска (сразу в трей).
+pub const AUTOSTART_ARG: &str = "--autostart";
 
-fn exe_path() -> Result<String, String> {
-    let path = std::env::current_exe().map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().into_owned())
+fn run_schtasks(args: &[&str]) -> Result<Output, String> {
+    hidden_command("schtasks")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("schtasks: {e}"))
 }
 
-fn run_schtasks(args: &[&str]) -> Result<std::process::Output, String> {
-    let mut cmd = Command::new("schtasks");
-    cmd.args(args)
-        .stdin(std::process::Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW);
-    cmd.output().map_err(|e| format!("schtasks: {e}"))
+fn output_text(out: &Output) -> String {
+    format!(
+        "{} {}",
+        String::from_utf8_lossy(&out.stderr).trim(),
+        String::from_utf8_lossy(&out.stdout).trim()
+    )
+    .trim()
+    .to_string()
 }
 
 pub fn is_enabled() -> bool {
@@ -29,44 +38,51 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
             return Ok(());
         }
         let out = run_schtasks(&["/Delete", "/TN", TASK_NAME, "/F"])?;
-        if out.status.success() {
-            return Ok(());
-        }
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Не удалось отключить автозапуск: {err}"));
+        return if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Не удалось отключить автозапуск: {}",
+                output_text(&out)
+            ))
+        };
     }
 
-    let exe = exe_path()?;
-    // Quote path for schtasks /TR
-    let tr = format!("\"{exe}\"");
+    if !crate::winproc::is_elevated() {
+        return Err("Чтобы включить автозапуск, перезапусти панель от администратора".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let tr = format!("\"{}\" {AUTOSTART_ARG}", exe.display());
     let out = run_schtasks(&[
-        "/Create",
-        "/F",
-        "/TN",
-        TASK_NAME,
-        "/TR",
-        &tr,
-        "/SC",
-        "ONLOGON",
-        "/RL",
-        "HIGHEST",
+        "/Create", "/F", "/TN", TASK_NAME, "/TR", &tr, "/SC", "ONLOGON", "/RL", "HIGHEST",
     ])?;
     if out.status.success() {
-        return Ok(());
+        Ok(())
+    } else {
+        Err(format!(
+            "Не удалось включить автозапуск: {}",
+            output_text(&out)
+        ))
     }
-    let err = String::from_utf8_lossy(&out.stderr);
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    Err(format!(
-        "Не удалось включить автозапуск: {} {}",
-        err.trim(),
-        stdout.trim()
-    ))
 }
 
-/// Keep Task Scheduler in sync with saved preference.
+/// Привести задание в соответствие с настройкой. Обновляет путь к exe, если
+/// панель переустановили в другое место. Вызывать из фонового потока.
 pub fn sync_from_config(want: bool) -> Result<(), String> {
-    if want == is_enabled() {
+    if want {
+        // Пересоздаём всегда: путь/аргументы могли измениться (обновление с 0.4).
+        if crate::winproc::is_elevated() {
+            return set_enabled(true);
+        }
         return Ok(());
     }
-    set_enabled(want)
+    if is_enabled() {
+        set_enabled(false)
+    } else {
+        Ok(())
+    }
+}
+
+pub fn launched_from_autostart() -> bool {
+    std::env::args().any(|a| a == AUTOSTART_ARG)
 }

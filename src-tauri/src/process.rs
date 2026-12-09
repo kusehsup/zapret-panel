@@ -1,18 +1,17 @@
-use crate::state::{zapret_dir, StrategyInfo};
-use std::fs;
-use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+//! Жизненный цикл winws / winws2.
+
+use crate::flowseal::{self, LaunchSpec, WINWS_NAMES};
+use crate::paths::zapret_dir;
+use crate::state::{SharedState, StrategyInfo};
+use crate::sync::lock;
+use crate::winproc;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 static WINWS_RUNNING_CACHE: AtomicBool = AtomicBool::new(false);
 
@@ -24,49 +23,21 @@ pub fn winws_running_cached() -> bool {
     WINWS_RUNNING_CACHE.load(Ordering::SeqCst)
 }
 
-#[allow(dead_code)]
+/// Реальная проверка по списку процессов (быстро, без запуска tasklist).
 pub fn winws_running() -> bool {
-    let mut cmd = Command::new("tasklist");
-    cmd.args(["/FI", "IMAGENAME eq winws.exe", "/NH"]);
-    #[cfg(windows)]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    let running = match cmd.output() {
-        Ok(out) => {
-            let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
-            text.contains("winws.exe")
-        }
-        Err(_) => false,
-    };
+    let running = winproc::any_running(WINWS_NAMES);
     mark_winws_running(running);
     running
 }
 
-/// Kill winws without long settle sleep (safe for probe loops / UI path).
+/// Убить все winws/winws2 (включая запущенные не панелью) и дождаться выхода,
+/// чтобы WinDivert освободился до следующего старта.
 pub fn kill_winws() {
-    kill_winws_with_settle(false);
-}
-
-pub fn kill_winws_with_settle(settle: bool) {
-    let mut cmd = Command::new("taskkill");
-    cmd.args(["/IM", "winws.exe", "/F"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
+    let failed = winproc::kill_by_name(WINWS_NAMES, Duration::from_millis(1500));
+    if failed > 0 {
+        log::warn!("winws: не удалось завершить {failed} процесс(ов) — нет прав?");
     }
-    let _ = cmd.status();
-    mark_winws_running(false);
-    if settle {
-        thread::sleep(Duration::from_millis(200));
-    }
-}
-
-pub fn take_child(child: &mut Option<Child>) -> Option<Child> {
-    child.take()
+    mark_winws_running(winws_running());
 }
 
 pub fn reap_child(mut child: Child) {
@@ -74,249 +45,133 @@ pub fn reap_child(mut child: Child) {
     let _ = child.wait();
 }
 
-/// Stop tracked child + winws. Prefer calling this OUTSIDE the AppState mutex.
-#[allow(dead_code)]
-pub fn stop_child(child: &mut Option<Child>) {
-    if let Some(c) = child.take() {
+pub fn sync_child(child: &mut Option<Child>) {
+    if let Some(c) = child.as_mut() {
+        match c.try_wait() {
+            Ok(None) => mark_winws_running(true),
+            Ok(Some(_)) | Err(_) => {
+                *child = None;
+                mark_winws_running(false);
+            }
+        }
+    }
+}
+
+/// Остановить отслеживаемый процесс и все winws. Lock берётся только чтобы
+/// забрать `Child`; ожидание — уже без lock'а.
+pub fn stop_all(state: &SharedState) {
+    let old = lock(state).child.take();
+    if let Some(c) = old {
         reap_child(c);
     }
     kill_winws();
 }
 
-pub fn sync_child(child: &mut Option<Child>) {
-    if let Some(c) = child.as_mut() {
-        match c.try_wait() {
-            Ok(Some(_)) => {
-                *child = None;
-                mark_winws_running(false);
-            }
-            Ok(None) => {
-                mark_winws_running(true);
-            }
-            Err(_) => {
-                *child = None;
-                mark_winws_running(false);
-            }
-        }
-    }
-}
-
 pub fn list_strategies() -> Result<Vec<StrategyInfo>, String> {
-    let dir = zapret_dir();
-    if !dir.exists() {
-        return Ok(vec![]);
-    }
-
-    let mut out = Vec::new();
-    let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let lower = name.to_ascii_lowercase();
-        if !(lower.starts_with("general") && lower.ends_with(".bat")) {
-            continue;
-        }
-        let stem = name.trim_end_matches(".bat").trim_end_matches(".BAT");
-        let id = stem
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() {
-                    c.to_ascii_lowercase()
-                } else {
-                    '-'
-                }
-            })
-            .collect::<String>();
-        out.push(StrategyInfo {
-            id,
-            name: stem.to_string(),
-            path: path.to_string_lossy().to_string(),
-        });
-    }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(out)
+    flowseal::list_strategies(&zapret_dir())
 }
 
-fn ensure_user_lists(root: &Path) {
-    let lists = root.join("lists");
-    let _ = fs::create_dir_all(&lists);
-    for name in [
-        "list-general-user.txt",
-        "list-exclude-user.txt",
-        "list-exclude.txt",
-        "ipset-exclude-user.txt",
-        "ipset-exclude.txt",
-    ] {
-        let path = lists.join(name);
-        if !path.exists() {
-            let _ = fs::write(path, "");
-        }
-    }
+pub fn find_strategy(id: &str) -> Result<StrategyInfo, String> {
+    list_strategies()?
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| format!("Стратегия не найдена: {id}"))
 }
 
-fn game_filter_ports(root: &Path) -> (String, String) {
-    let flag = root.join("utils").join("game_filter.enabled");
-    if !flag.exists() {
-        return ("12".into(), "12".into());
-    }
-    let mode = fs::read_to_string(&flag)
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    match mode.as_str() {
-        "all" => ("1024-65535".into(), "1024-65535".into()),
-        "tcp" => ("1024-65535".into(), "12".into()),
-        "udp" => ("12".into(), "1024-65535".into()),
-        _ => ("12".into(), "12".into()),
-    }
-}
-
-fn expand_vars(raw: &str, root: &Path, strategy_name: &str) -> String {
-    let bin = format!("{}\\", root.join("bin").to_string_lossy());
-    let lists = format!("{}\\", root.join("lists").to_string_lossy());
-    let root_slash = format!("{}\\", root.to_string_lossy());
-    let (tcp, udp) = game_filter_ports(root);
-
-    raw.replace("%BIN%", &bin)
-        .replace("%LISTS%", &lists)
-        .replace("%~dp0", &root_slash)
-        .replace("%~n0", strategy_name)
-        .replace("%GameFilterTCP%", &tcp)
-        .replace("%GameFilterUDP%", &udp)
-        .replace('/', "\\")
-}
-
-fn tokenize(command_line: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut in_quotes = false;
-    for ch in command_line.chars() {
-        match ch {
-            '"' => in_quotes = !in_quotes,
-            c if c.is_whitespace() && !in_quotes => {
-                if !cur.is_empty() {
-                    out.push(std::mem::take(&mut cur));
-                }
-            }
-            c => cur.push(c),
-        }
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-/// Extract winws.exe argv from a Flowseal general*.bat without running cmd/start.
-pub fn parse_winws_args(strategy: &StrategyInfo) -> Result<(PathBuf, Vec<String>), String> {
-    let root = zapret_dir();
-    let bat = PathBuf::from(&strategy.path);
-    let raw = fs::read_to_string(&bat).map_err(|e| format!("Не прочитать {}: {e}", strategy.path))?;
-
-    let mut joined = String::new();
-    let mut collecting = false;
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if !collecting {
-            let lower = trimmed.to_ascii_lowercase();
-            if lower.contains("winws.exe") && (lower.contains("start ") || lower.contains("\"%bin%winws.exe\"")) {
-                collecting = true;
-                joined.push_str(trimmed.trim_end_matches('^').trim());
-                joined.push(' ');
-                if !trimmed.ends_with('^') {
-                    break;
-                }
-                continue;
-            }
-        } else {
-            joined.push_str(trimmed.trim_end_matches('^').trim());
-            joined.push(' ');
-            if !trimmed.ends_with('^') {
-                break;
+fn attach_log_reader<R: Read + Send + 'static>(app: AppHandle, stream: R) {
+    thread::spawn(move || {
+        let reader = BufReader::new(stream);
+        for line in reader.split(b'\n').map_while(Result::ok) {
+            let line = String::from_utf8_lossy(&line).trim_end().to_string();
+            if !line.is_empty() {
+                let _ = app.emit("winws-log", line);
             }
         }
-    }
-
-    if joined.is_empty() {
-        return Err(format!("В {} не найден запуск winws.exe", strategy.name));
-    }
-
-    let expanded = expand_vars(&joined, &root, &strategy.name);
-    let tokens = tokenize(&expanded);
-    let winws_idx = tokens
-        .iter()
-        .position(|t| t.to_ascii_lowercase().ends_with("winws.exe"))
-        .ok_or_else(|| "Не удалось найти путь к winws.exe в bat".to_string())?;
-
-    let exe = PathBuf::from(&tokens[winws_idx]);
-    let args = tokens[winws_idx + 1..].to_vec();
-    if !exe.exists() {
-        return Err(format!("winws.exe не найден: {}", exe.display()));
-    }
-    Ok((exe, args))
+    });
 }
 
-fn attach_log_reader(app: AppHandle, child: &mut Child) {
-    if let Some(stdout) = child.stdout.take() {
-        let app_out = app.clone();
-        thread::spawn(move || {
-            let reader = BufReader::new(stdout);
-            for line in reader.lines().flatten() {
-                let _ = app_out.emit("winws-log", line);
-            }
-        });
-    }
-    if let Some(stderr) = child.stderr.take() {
-        let app_err = app.clone();
-        thread::spawn(move || {
-            let reader = BufReader::new(stderr);
-            for line in reader.lines().flatten() {
-                let _ = app_err.emit("winws-log", line);
-            }
-        });
-    }
-}
-
-pub fn start_strategy(strategy: &StrategyInfo, app: Option<&AppHandle>) -> Result<Child, String> {
-    kill_winws_with_settle(true);
-    let root = zapret_dir();
-    ensure_user_lists(&root);
-
-    let (exe, args) = parse_winws_args(strategy)?;
-    let bin_dir = root.join("bin");
-
-    let mut cmd = Command::new(&exe);
-    cmd.args(&args)
-        .current_dir(&bin_dir)
+fn spawn(spec: &LaunchSpec, with_logs: bool) -> Result<Child, String> {
+    let mut cmd = winproc::hidden_command(&spec.exe);
+    cmd.args(&spec.args)
+        .current_dir(&spec.cwd)
         .stdin(Stdio::null());
-
-    if app.is_some() {
+    if with_logs {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     } else {
         cmd.stdout(Stdio::null()).stderr(Stdio::null());
     }
+    cmd.spawn().map_err(|e| {
+        if winproc::is_elevated() {
+            format!("Не удалось запустить {}: {e}", spec.exe.display())
+        } else {
+            format!("Не удалось запустить winws — нужны права администратора: {e}")
+        }
+    })
+}
 
-    #[cfg(windows)]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
+/// Запустить стратегию. `env` — переменные сборки (см.
+/// [`flowseal::evaluate_env`]); `None` — вычислить сейчас.
+///
+/// Если winws завершается в первые полсекунды (битые аргументы, нет прав,
+/// занят WinDivert) — это ошибка, а не «запущено».
+pub fn start_strategy(
+    strategy: &StrategyInfo,
+    app: Option<&AppHandle>,
+    env: Option<&HashMap<String, String>>,
+) -> Result<Child, String> {
+    if !winproc::is_elevated() {
+        return Err("Нужны права администратора, чтобы запустить zapret".into());
     }
+    kill_winws();
+    let root = zapret_dir();
+    let owned_env;
+    let env = match env {
+        Some(e) => e,
+        None => {
+            owned_env = flowseal::evaluate_env(&root);
+            &owned_env
+        }
+    };
+    flowseal::ensure_tcp_timestamps();
+    let spec = flowseal::build_launch(&root, strategy, env)?;
+    log::info!(
+        "start {} · {} {:?}",
+        strategy.name,
+        spec.exe.display(),
+        spec.args
+    );
 
-    let mut child = cmd.spawn().map_err(|e| {
-        format!(
-            "Не удалось запустить winws.exe скрыто. Запусти панель от администратора: {e}"
-        )
-    })?;
-    mark_winws_running(true);
-
+    let mut child = spawn(&spec, app.is_some())?;
     if let Some(app) = app {
         let _ = app.emit(
             "winws-log",
-            format!("▶ {} · {}", strategy.name, exe.display()),
+            format!("▶ {} · {}", strategy.name, spec.exe.display()),
         );
-        attach_log_reader(app.clone(), &mut child);
+        if let Some(out) = child.stdout.take() {
+            attach_log_reader(app.clone(), out);
+        }
+        if let Some(err) = child.stderr.take() {
+            attach_log_reader(app.clone(), err);
+        }
     }
 
+    let deadline = Instant::now() + Duration::from_millis(600);
+    while Instant::now() < deadline {
+        if let Ok(Some(status)) = child.try_wait() {
+            mark_winws_running(false);
+            log::warn!(
+                "{}: процесс завершился сразу, код {:?}",
+                strategy.name,
+                status.code()
+            );
+            return Err(format!(
+                "{} сразу завершился (код {}). Подробности — в журнале.",
+                spec.exe.file_name().unwrap_or_default().to_string_lossy(),
+                status.code().map_or("?".into(), |c| c.to_string())
+            ));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    mark_winws_running(true);
     Ok(child)
 }

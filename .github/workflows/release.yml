@@ -10,7 +10,11 @@ permissions:
   contents: write
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   publish:
+    needs: ci
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +36,16 @@ jobs:
       - name: Install frontend deps
         run: npm ci
 
+      - name: Read release notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<NOTES_EOF'
+            cat .github/release-notes.md
+            echo 'NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build and publish
         uses: tauri-apps/tauri-action@v0
         env:
@@ -41,10 +55,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: 'Zapret Panel v__VERSION__'
-          releaseBody: |
-            Автообновление: установленная панель подтянет этот релиз сама.
-
-            Установка с нуля — `Zapret Panel_*_x64-setup.exe`.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true

@@ -1,7 +1,13 @@
 import { check } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { invoke } from '@tauri-apps/api/core'
-import type { AppUpdateInfo } from '../components/AppUpdateBar'
+
+export type AppUpdateInfo = {
+  current: string
+  latest: string | null
+  available: boolean
+  notes: string | null
+}
 
 export async function getAppVersion(): Promise<string> {
   return invoke('get_app_version')

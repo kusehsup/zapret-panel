@@ -1,0 +1,299 @@
+{
+  "last_good_strategy": "general--fake-tls-auto-alt2-",
+  "auto_probe_on_start": true,
+  "auto_start_best": true,
+  "tg_secret": "0123456789abcdef0123456789abcdef",
+  "tg_auto_start": true,
+  "stop_bypass_on_exit": true,
+  "stop_tg_on_exit": false,
+  "minimize_to_tray": true,
+  "tg_host": "127.0.0.1",
+  "tg_port": 1443,
+  "tg_fake_tls_domain": null,
+  "tg_no_cfproxy": false,
+  "tg_buf_kb": 256,
+  "tg_pool_size": 4,
+  "last_probe": {
+    "best_id": "general--fake-tls-auto-alt2-",
+    "best_name": "general (FAKE TLS AUTO ALT2)",
+    "results": [
+      {
+        "id": "general",
+        "name": "general",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt-",
+        "name": "general (ALT)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt10-",
+        "name": "general (ALT10)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt11-",
+        "name": "general (ALT11)",
+        "score": 1,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": true,
+            "detail": "HTTP 200"
+          }
+        ]
+      },
+      {
+        "id": "general--alt12-",
+        "name": "general (ALT12)",
+        "score": 1,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": true,
+            "detail": "HTTP 200"
+          }
+        ]
+      },
+      {
+        "id": "general--alt2-",
+        "name": "general (ALT2)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt3-",
+        "name": "general (ALT3)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt4-",
+        "name": "general (ALT4)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt5-",
+        "name": "general (ALT5)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt6-",
+        "name": "general (ALT6)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt7-",
+        "name": "general (ALT7)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt8-",
+        "name": "general (ALT8)",
+        "score": 0,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": false,
+            "detail": "error sending request for url (https://www.youtube.com/)"
+          }
+        ]
+      },
+      {
+        "id": "general--alt9-",
+        "name": "general (ALT9)",
+        "score": 1,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": true,
+            "detail": "HTTP 200"
+          }
+        ]
+      },
+      {
+        "id": "general--exp-",
+        "name": "general (EXP)",
+        "score": 1,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": true,
+            "detail": "HTTP 200"
+          }
+        ]
+      },
+      {
+        "id": "general--fake-tls-auto-alt-",
+        "name": "general (FAKE TLS AUTO ALT)",
+        "score": 1,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": false,
+            "detail": "error sending request for url (https://discord.com/)"
+          },
+          {
+            "name": "YouTube",
+            "ok": true,
+            "detail": "HTTP 200"
+          }
+        ]
+      },
+      {
+        "id": "general--fake-tls-auto-alt2-",
+        "name": "general (FAKE TLS AUTO ALT2)",
+        "score": 2,
+        "targets": [
+          {
+            "name": "Discord",
+            "ok": true,
+            "detail": "HTTP 200"
+          },
+          {
+            "name": "YouTube",
+            "ok": true,
+            "detail": "HTTP 200"
+          }
+        ]
+      }
+    ],
+    "message": "Лучший вариант: general (FAKE TLS AUTO ALT2)",
+    "tested_at": "1787414955"
+  },
+  "windows_autostart": false,
+  "watchdog_enabled": true,
+  "health_check_minutes": 15
+}

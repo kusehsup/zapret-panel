@@ -1,9 +1,9 @@
-use crate::process::{
-    list_strategies, mark_winws_running, reap_child, start_strategy, sync_child, take_child,
-    winws_running, winws_running_cached,
-};
 use crate::probe;
-use crate::state::{load_config, SharedState};
+use crate::process::{
+    find_strategy, start_strategy, stop_all, sync_child, winws_running, winws_running_cached,
+};
+use crate::state::{load_config, unix_now, HealthSnapshot, SharedState};
+use crate::sync::lock;
 use crate::tg;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,51 +50,23 @@ fn cooldown_ok(last: Option<Instant>, secs: u64) -> bool {
 }
 
 fn restart_bypass(app: &AppHandle, state: &SharedState) -> Result<(), String> {
-    let strategy_id = {
-        let guard = state.lock().map_err(|e| e.to_string())?;
-        guard.strategy.clone()
-    };
-    let Some(id) = strategy_id else {
-        return Err("Нет стратегии для watchdog".into());
-    };
-    let strategies = list_strategies()?;
-    let strategy = strategies
-        .into_iter()
-        .find(|s| s.id == id)
-        .ok_or_else(|| format!("Стратегия не найдена: {id}"))?;
-
-    let old = {
-        let mut guard = state.lock().map_err(|e| e.to_string())?;
-        take_child(&mut guard.child)
-    };
-    if let Some(c) = old {
-        reap_child(c);
+    let id = lock(state)
+        .strategy
+        .clone()
+        .ok_or("Нет стратегии для watchdog")?;
+    let strategy = find_strategy(&id)?;
+    stop_all(state);
+    let child = start_strategy(&strategy, Some(app), None)?;
+    let mut guard = lock(state);
+    // Пока мы запускали, пользователь мог нажать «Стоп» или начать автотест.
+    if !guard.want_bypass || guard.probing || guard.maintenance {
+        drop(guard);
+        crate::process::reap_child(child);
+        crate::process::kill_winws();
+        return Ok(());
     }
-    crate::process::kill_winws();
-
-    let child = start_strategy(&strategy, Some(app))?;
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
     guard.child = Some(child);
-    guard.strategy = Some(strategy.id);
     guard.message = format!("Watchdog: перезапуск {}", strategy.name);
-    mark_winws_running(true);
-    Ok(())
-}
-
-fn restart_tg(state: &SharedState) -> Result<(), String> {
-    let old = {
-        let mut guard = state.lock().map_err(|e| e.to_string())?;
-        guard.tg_child.take()
-    };
-    if let Some(mut c) = old {
-        let _ = c.kill();
-        let _ = c.wait();
-    }
-    tg::kill_tg();
-    let mut slot = None;
-    tg::start_tg(&mut slot)?;
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.tg_child = slot;
     Ok(())
 }
 
@@ -109,9 +81,7 @@ fn tick_watchdog(app: &AppHandle, gate: &Mutex<MonitorGate>) {
     };
 
     let (want_bypass, want_tg, probing, maintenance, strategy) = {
-        let Ok(mut guard) = state.lock() else {
-            return;
-        };
+        let mut guard = lock(&state);
         sync_child(&mut guard.child);
         (
             guard.want_bypass,
@@ -129,9 +99,7 @@ fn tick_watchdog(app: &AppHandle, gate: &Mutex<MonitorGate>) {
 
     if want_bypass {
         let alive = {
-            let Ok(mut guard) = state.lock() else {
-                return;
-            };
+            let mut guard = lock(&state);
             sync_child(&mut guard.child);
             guard.child.is_some() || winws_running_cached() || winws_running()
         };
@@ -139,10 +107,7 @@ fn tick_watchdog(app: &AppHandle, gate: &Mutex<MonitorGate>) {
             if strategy.is_none() {
                 return;
             }
-            let mut g = match gate.lock() {
-                Ok(g) => g,
-                Err(_) => return,
-            };
+            let mut g = lock(gate);
             if !cooldown_ok(g.last_bypass_restart, 12) {
                 return;
             }
@@ -158,16 +123,13 @@ fn tick_watchdog(app: &AppHandle, gate: &Mutex<MonitorGate>) {
     if want_tg {
         let alive = tg::tg_running_cached() || tg::tg_process_running();
         if !alive {
-            let mut g = match gate.lock() {
-                Ok(g) => g,
-                Err(_) => return,
-            };
+            let mut g = lock(gate);
             if !cooldown_ok(g.last_tg_restart, 12) {
                 return;
             }
             g.last_tg_restart = Some(Instant::now());
             drop(g);
-            match restart_tg(&state) {
+            match tg::start(&state).map(|_| ()) {
                 Ok(()) => emit_log(app, "[watchdog] TG перезапущен"),
                 Err(e) => emit_log(app, &format!("[watchdog] TG: {e}")),
             }
@@ -186,35 +148,26 @@ fn tick_health(app: &AppHandle, gate: &Mutex<MonitorGate>) {
     };
 
     let (want_bypass, probing, maintenance, running) = {
-        let Ok(mut guard) = state.lock() else {
-            return;
-        };
+        let mut guard = lock(&state);
         sync_child(&mut guard.child);
         let running = guard.child.is_some() || winws_running_cached();
-        (
-            guard.want_bypass,
-            guard.probing,
-            guard.maintenance,
-            running,
-        )
+        (guard.want_bypass, guard.probing, guard.maintenance, running)
     };
 
     if !want_bypass || !running || probing || maintenance {
         return;
     }
 
-    let targets = probe::check_targets();
-    let ok = targets.iter().all(|t| t.ok);
+    let snapshot = run_health_check(app, &state);
+    let ok = snapshot.ok;
+    let targets = snapshot.targets;
     let failed: Vec<_> = targets
         .iter()
         .filter(|t| !t.ok)
         .map(|t| t.name.as_str())
         .collect();
 
-    let mut g = match gate.lock() {
-        Ok(g) => g,
-        Err(_) => return,
-    };
+    let mut g = lock(gate);
 
     if ok {
         if !g.last_health_ok {
@@ -252,6 +205,19 @@ fn tick_health(app: &AppHandle, gate: &Mutex<MonitorGate>) {
         .show();
 }
 
+/// Проверить Discord/YouTube, сохранить снимок и отправить его в UI.
+pub fn run_health_check(app: &AppHandle, state: &SharedState) -> HealthSnapshot {
+    let targets = probe::check_targets();
+    let snapshot = HealthSnapshot {
+        checked_at: unix_now(),
+        ok: !targets.is_empty() && targets.iter().all(|t| t.ok),
+        targets,
+    };
+    lock(state).health = Some(snapshot.clone());
+    let _ = app.emit("health", snapshot.clone());
+    snapshot
+}
+
 pub fn start(app: AppHandle) {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
@@ -262,14 +228,27 @@ pub fn start(app: AppHandle) {
         loop {
             thread::sleep(Duration::from_secs(5));
             elapsed_secs += 5;
-            tick_watchdog(&app, &gate);
+            // Паника в одном тике не должна навсегда убивать watchdog.
+            let watchdog = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                tick_watchdog(&app, &gate)
+            }));
+            if watchdog.is_err() {
+                log::error!("watchdog: паника в тике");
+            }
+            crate::events::notify_bypass(&app, false);
+            crate::events::notify_tg(&app, false);
 
             let interval_min = load_config().health_check_minutes;
             if interval_min > 0 {
                 let need = u64::from(interval_min) * 60;
                 if elapsed_secs >= need {
                     elapsed_secs = 0;
-                    tick_health(&app, &gate);
+                    let health = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        tick_health(&app, &gate)
+                    }));
+                    if health.is_err() {
+                        log::error!("health: паника в тике");
+                    }
                 }
             } else {
                 elapsed_secs = 0;
