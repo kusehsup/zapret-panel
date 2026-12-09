@@ -6,6 +6,14 @@ export type BypassStatus = {
   strategy: string | null
   pid: number | null
   message: string
+  started_at: number | null
+  probing: boolean
+}
+
+export type HealthSnapshot = {
+  checked_at: number
+  ok: boolean
+  targets: ProbeTargetResult[]
 }
 
 export type StrategyInfo = {
@@ -49,6 +57,7 @@ export type ProbeResult = {
   results: ProbeStrategyResult[]
   message: string
   tested_at?: string | null
+  aborted?: boolean
 }
 
 export type ProbeDoneEvent = {
@@ -70,6 +79,7 @@ export type TgStatus = {
   secret: string
   version: string
   message: string
+  link: string
 }
 
 export type BootstrapResult = {
@@ -249,4 +259,51 @@ export type HealthAlert = {
 
 export function onHealthAlert(handler: (a: HealthAlert) => void): Promise<UnlistenFn> {
   return listen<HealthAlert>('health-alert', (event) => handler(event.payload))
+}
+
+export async function getHealth(): Promise<HealthSnapshot | null> {
+  return invoke('get_health')
+}
+
+export async function checkHealthNow(): Promise<HealthSnapshot> {
+  return invoke('check_health_now')
+}
+
+export async function openLogDir(): Promise<void> {
+  return invoke('open_log_dir')
+}
+
+export async function openDataDir(): Promise<void> {
+  return invoke('open_data_dir')
+}
+
+export async function openTgLink(): Promise<void> {
+  return invoke('open_tg_link')
+}
+
+export async function frontendReady(): Promise<void> {
+  return invoke('frontend_ready')
+}
+
+export async function getDataDir(): Promise<string> {
+  return invoke('get_data_dir')
+}
+
+export function onBypassStatus(handler: (s: BypassStatus) => void): Promise<UnlistenFn> {
+  return listen<BypassStatus>('bypass-status', (event) => handler(event.payload))
+}
+
+export function onTgStatus(handler: (s: TgStatus) => void): Promise<UnlistenFn> {
+  return listen<TgStatus>('tg-status', (event) => handler(event.payload))
+}
+
+export function onHealth(handler: (h: HealthSnapshot) => void): Promise<UnlistenFn> {
+  return listen<HealthSnapshot>('health', (event) => handler(event.payload))
+}
+
+/** Текст ошибки из invoke/исключения. */
+export function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message
+  if (typeof e === 'string') return e
+  return String(e)
 }

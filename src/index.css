@@ -1,27 +1,88 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap');
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
 @import 'tailwindcss';
 
-@theme {
-  --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+/* Цвета — CSS-переменные, тема переключается системной настройкой Windows. */
+@theme inline {
+  --font-sans: 'Inter Variable', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', monospace;
 
-  --color-ink: #111315;
-  --color-ink-2: #181b1e;
-  --color-ink-3: #22262b;
-  --color-mist: #8b949e;
-  --color-foam: #f0f3f6;
-  --color-signal: #3dd68c;
-  --color-signal-dim: #2a9f68;
-  --color-warn: #e3b341;
-  --color-danger: #f85149;
-  --color-line: rgba(240, 243, 246, 0.08);
+  --color-app: var(--zp-app);
+  --color-side: var(--zp-side);
+  --color-card: var(--zp-card);
+  --color-raised: var(--zp-raised);
+  --color-hover: var(--zp-hover);
+  --color-selected: var(--zp-selected);
+  --color-line: var(--zp-line);
+  --color-line-strong: var(--zp-line-strong);
+  --color-fg: var(--zp-fg);
+  --color-muted: var(--zp-muted);
+  --color-faint: var(--zp-faint);
+
+  --color-ok: var(--zp-ok);
+  --color-ok-bg: var(--zp-ok-bg);
+  --color-warn: var(--zp-warn);
+  --color-warn-bg: var(--zp-warn-bg);
+  --color-bad: var(--zp-bad);
+  --color-bad-bg: var(--zp-bad-bg);
+  --color-accent: var(--zp-accent);
+  --color-accent-bg: var(--zp-accent-bg);
+  --color-on-accent: #ffffff;
+
+  --radius-card: 14px;
+}
+
+:root {
+  color-scheme: light;
+  --zp-app: #f5f5f7;
+  --zp-side: #ececf0;
+  --zp-card: #ffffff;
+  --zp-raised: #f4f4f6;
+  --zp-hover: rgba(0, 0, 0, 0.045);
+  --zp-selected: rgba(0, 0, 0, 0.08);
+  --zp-line: rgba(0, 0, 0, 0.08);
+  --zp-line-strong: rgba(0, 0, 0, 0.16);
+  --zp-fg: #18181b;
+  --zp-muted: #63636b;
+  --zp-faint: #8e8e96;
+
+  --zp-ok: #16a35a;
+  --zp-ok-bg: rgba(22, 163, 90, 0.11);
+  --zp-warn: #b7791f;
+  --zp-warn-bg: rgba(214, 150, 30, 0.14);
+  --zp-bad: #d93a3a;
+  --zp-bad-bg: rgba(217, 58, 58, 0.1);
+  --zp-accent: #2f6fed;
+  --zp-accent-bg: rgba(47, 111, 237, 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --zp-app: #151517;
+    --zp-side: #1b1b1e;
+    --zp-card: #1f1f23;
+    --zp-raised: #26262b;
+    --zp-hover: rgba(255, 255, 255, 0.05);
+    --zp-selected: rgba(255, 255, 255, 0.09);
+    --zp-line: rgba(255, 255, 255, 0.07);
+    --zp-line-strong: rgba(255, 255, 255, 0.14);
+    --zp-fg: #ececef;
+    --zp-muted: #a0a0a8;
+    --zp-faint: #75757d;
+
+    --zp-ok: #3ccf82;
+    --zp-ok-bg: rgba(60, 207, 130, 0.13);
+    --zp-warn: #e8b04b;
+    --zp-warn-bg: rgba(232, 176, 75, 0.13);
+    --zp-bad: #f06363;
+    --zp-bad-bg: rgba(240, 99, 99, 0.13);
+    --zp-accent: #5b8cff;
+    --zp-accent-bg: rgba(91, 140, 255, 0.14);
+  }
 }
 
 @layer base {
-  * {
-    box-sizing: border-box;
-  }
-
   html,
   body,
   #root {
@@ -31,46 +92,73 @@
   body {
     margin: 0;
     font-family: var(--font-sans);
-    color: var(--color-foam);
-    background: var(--color-ink);
+    font-size: 14px;
+    color: var(--zp-fg);
+    background: var(--zp-app);
     overflow: hidden;
     user-select: none;
     -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'cv11', 'ss01';
   }
 
   button,
   select,
-  input {
+  input,
+  textarea {
     font: inherit;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--zp-accent);
+    outline-offset: 2px;
+  }
+
+  input,
+  textarea,
+  .selectable {
+    user-select: text;
   }
 }
 
 @layer utilities {
-  .panel-scroll {
+  .scroll-thin {
     scrollbar-width: thin;
-    scrollbar-color: rgba(240, 243, 246, 0.16) transparent;
+    scrollbar-color: var(--zp-line-strong) transparent;
   }
 
-  .panel-scroll::-webkit-scrollbar {
-    width: 5px;
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 
-  .panel-scroll::-webkit-scrollbar-track {
-    background: transparent;
+  @keyframes zp-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 var(--zp-ok-bg);
+    }
+    50% {
+      box-shadow: 0 0 0 14px transparent;
+    }
   }
 
-  .panel-scroll::-webkit-scrollbar-thumb {
-    background: rgba(240, 243, 246, 0.14);
-    border-radius: 999px;
+  .pulse-ok {
+    animation: zp-pulse 2.4s ease-in-out infinite;
   }
 
-  .panel-scroll::-webkit-scrollbar-thumb:hover {
-    background: rgba(240, 243, 246, 0.28);
+  @keyframes zp-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
-  .surface {
-    background: var(--color-ink-2);
-    border: 1px solid var(--color-line);
-    border-radius: 14px;
+  .spin {
+    animation: zp-spin 0.9s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pulse-ok,
+    .spin {
+      animation: none;
+    }
   }
 }
